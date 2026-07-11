@@ -36,6 +36,9 @@ go.work.sum
 
 # temp files
 tmp
+*.csv
+*.pdf
 
 # filestore
 fine-ants
+*.bak

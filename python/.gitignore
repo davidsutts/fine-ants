@@ -1,0 +1,6 @@
+*.html
+*.pdf
+statement_*/
+debug_table.png
+*.sh
+*.csv
