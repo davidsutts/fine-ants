@@ -65,7 +65,8 @@ func (svc *service) registerEndpoints(app *fiber.App) {
 
 	api.Group("/accounts").
 		Post("/update", svc.updateAccountHandler).
-		Get("/get-all", svc.getAllAccountsHandler)
+		Get("/get-all", svc.getAllAccountsHandler).
+		Post("/delete/:id", svc.deleteAccountHandler)
 }
 
 func errorHandler(c *fiber.Ctx, err error) error {
@@ -125,10 +126,15 @@ func (svc *service) parseTransactionsHandler(c *fiber.Ctx) error {
 
 	txs, err := transactions.ParseTransactionsFromCSV(data)
 	if err != nil {
+		log.Errorf("unable to parse transactions from CSV: %v", err)
 		return c.JSON(fiber.Map{"error": fmt.Sprintf("unable to parse transactions: %v", err)})
 	}
 
 	for _, tx := range txs {
+		if err := tx.TryClassify(); err != nil {
+			log.Errorf("failed to classify transaction: %v", err)
+		}
+
 		tx.AccountUUID = account
 		err := tx.Create(c.Context(), svc.store)
 		if err != nil && err != datastore.ErrEntityExists {
@@ -192,7 +198,7 @@ func (svc *service) downloadTransactionsHandler(c *fiber.Ctx) error {
 	w := csv.NewWriter(c)
 	defer w.Flush()
 	for _, tx := range txs {
-		err = w.Write([]string{tx.EffectiveDate.String(), strconv.FormatFloat(tx.Amount, 'f', 2, 64), tx.Category})
+		err = w.Write([]string{tx.EffectiveDate.String(), tx.Description, strconv.FormatFloat(tx.Amount, 'f', 2, 64), tx.Category})
 		if err != nil {
 			log.Errorf("failed to write record")
 		}
@@ -236,4 +242,19 @@ func (svc *service) getAllAccountsHandler(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(accs)
+}
+
+func (svc *service) deleteAccountHandler(c *fiber.Ctx) error {
+	id := c.Params("id")
+	if id == "" {
+		return fmt.Errorf("no id given")
+	}
+
+	ctx := context.Background()
+	err := transactions.DeleteAllTransactionsByAccount(ctx, svc.store, id)
+	if err != nil {
+		return fmt.Errorf("unable to delete all transactions for account: %v", err)
+	}
+
+	return nil
 }

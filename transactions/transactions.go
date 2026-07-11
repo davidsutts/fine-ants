@@ -5,8 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +103,58 @@ func (t *Transaction) Create(ctx context.Context, store datastore.Store) error {
 	return store.Create(ctx, key, t)
 }
 
+func (t *Transaction) TryClassify() error {
+	type reqFormat struct {
+		Description string  `json:"description"`
+	    Amount      float64 `json:"amount"`
+	    Label       string  `json:"label"`
+	    Error       string  `json:"error"`
+	}
+
+	payload := reqFormat{Description: t.Description, Amount: t.Amount}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("unable to marshal classify payload to json: %w", err)
+	}
+	buf := bytes.NewBuffer(data)
+
+	req, err := http.NewRequest(http.MethodPost, "http://localhost:5050/classify", buf)
+	if err != nil {
+		return fmt.Errorf("unable to create new classify request: %w", err)
+	}
+
+	req.Header.Add("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("unable to make classify request: %w", err)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("unable to read response body: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		err = json.Unmarshal(body, &payload)
+		if err != nil {
+			return fmt.Errorf("unable to unmarshal response payload: %w", err)
+		}
+		return fmt.Errorf("endpoint returned error: %d (%s:%s)", resp.StatusCode, resp.Status, payload.Error)
+	}
+
+
+	err = json.Unmarshal(body, &payload)
+	if err != nil {
+		return fmt.Errorf("unable to unmarshal response payload: %w", err)
+	}
+
+	if payload.Label != "" {
+		t.Category = payload.Label
+	}
+	return nil
+}
+
 func (t *Transaction) UpdateCategory(ctx context.Context, store datastore.Store, category string) error {
 	id := t.ID
 	if id == "" {
@@ -124,4 +179,22 @@ func GetAll(ctx context.Context, store datastore.Store) ([]Transaction, error) {
 		return nil, fmt.Errorf("unable to get all transactions: %v", err)
 	}
 	return txs, nil
+}
+
+func DeleteAllTransactionsByAccount(ctx context.Context, store datastore.Store, accountID string) error {
+	q := store.NewQuery(TypeTransaction, true, "ID")
+	q.FilterField("AccountUUID", "=", accountID)
+	keys, err := store.GetAll(ctx, q, nil)
+	if err != nil {
+		return fmt.Errorf("unable to get all transactions: %v", err)
+	}
+
+	for _, k := range keys {
+		err := store.Delete(ctx, k)
+		if err != nil {
+			return fmt.Errorf("unable to delete transaction with key: %s", k)
+		}
+	}
+
+	return nil
 }
