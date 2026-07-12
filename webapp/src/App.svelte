@@ -18,6 +18,7 @@
     import Stats from "./lib/components/Stats.svelte";
     import SortTransaction from "./lib/components/SortTransaction.svelte";
     import type { category } from "../types/category";
+    import TransactionRow from "./lib/components/TransactionRow.svelte";
 
     let transactions: transaction[] = $state([]);
     let sortIndex: number = $state(0);
@@ -124,7 +125,12 @@
     {#if modes[pageMode] == modeList}
         {@render table()}
     {:else if modes[pageMode] == modeSort}
-        <SortTransaction bind:accounts tx={transactions[sortIndex]} {categories}
+        <SortTransaction
+            acct={accounts.find(
+                (a) => a.UUID === transactions[sortIndex].AccountUUID,
+            )!.Name}
+            tx={transactions[sortIndex]}
+            {categories}
         ></SortTransaction>
     {:else if modes[pageMode] == modeStats}
         {@render stats()}
@@ -132,25 +138,15 @@
 {/snippet}
 
 {#snippet table()}
-    <div class="grid grid-cols-6 shrink mx-auto gap-5">
-        {#each transactions as transaction}
-            <p class="col-span-1">
-                {transaction.EnteredDate.toLocaleDateString("en-AU")}
-            </p>
-            <p class="col-span-1 font-bold text-lg text-right pr-5"></p>
-            <div class="col-span-3 flex flex-col">
-                <p>{transaction.Description}</p>
-                <p class="text-slate-500">{transaction.Category}</p>
-            </div>
-            <div class="col-span-1 flex flex-col">
-                <p class="font-bold text-right">
-                    {money.format(transaction.Amount)}
-                </p>
-                <div class="flex flex-row justify-between text-slate-500">
-                    <p>BAL:</p>
-                    {money.format(transaction.Balance)}
-                </div>
-            </div>
+    <div>
+        {#each transactions as tx}
+            <TransactionRow
+                {tx}
+                {categories}
+                acct={accounts.find(
+                    (a) => a.UUID === transactions[sortIndex].AccountUUID,
+                )!.Name}
+            ></TransactionRow>
         {/each}
     </div>
 {/snippet}
