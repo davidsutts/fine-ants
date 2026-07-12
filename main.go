@@ -179,14 +179,20 @@ func (svc *service) categoriseTransactionHandler(c *fiber.Ctx) error {
 		return fmt.Errorf("unable to unmarshal transaction from body: %v", err)
 	}
 
-	err = tx.UpdateCategory(c.Context(), svc.store, tx.Category)
+	ctx := c.UserContext()
+	err = tx.UpdateCategory(ctx, svc.store, tx.Category)
 	if err != nil {
 		return fmt.Errorf("unable to update transaction category: %v", err)
 	}
 
+	next, err := tx.GetNextUncategorised(ctx, svc.store)
+	if err != nil {
+		return fmt.Errorf("unable to get next transaction: %v", err)
+	}
+
 	log.Infof("Categorised transaction: %+v", tx)
 
-	return c.JSON(tx)
+	return c.JSON([]transactions.Transaction{tx, *next})
 }
 
 func (svc *service) downloadTransactionsHandler(c *fiber.Ctx) error {

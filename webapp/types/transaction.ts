@@ -1,6 +1,7 @@
 import { apiRequest, method } from "../src/lib/api";
 
 export type transaction = {
+  ID: string;
   AccountUUID: string;
   EffectiveDate: Date;
   EnteredDate: Date;
@@ -19,6 +20,7 @@ export function getAllTransactions(): Promise<transaction[]> {
     (txs: transaction[]) => {
       return txs.map((tx: transaction) => {
         return {
+          ID: tx.ID,
           AccountUUID: tx.AccountUUID,
           EffectiveDate: new Date(tx.EffectiveDate),
           EnteredDate: new Date(tx.EnteredDate),
@@ -36,21 +38,27 @@ export function parseTransactions(data: FormData) {
   return apiRequest<null>(routeParseTransactions, method.POST, data);
 }
 
-export function categoriseTransaction(tx: transaction, category: string) {
+export async function categoriseTransaction(
+  tx: transaction,
+  category: string,
+): Promise<transaction[]> {
   tx.Category = category;
-  return apiRequest<transaction>(
+  return apiRequest<transaction[]>(
     routeCategoriseTransactions,
     method.POST,
     JSON.stringify(tx),
-  ).then((tx: transaction) => {
-    return {
-      AccountUUID: tx.AccountUUID,
-      EffectiveDate: new Date(tx.EffectiveDate),
-      EnteredDate: new Date(tx.EnteredDate),
-      Amount: tx.Amount,
-      Description: tx.Description,
-      Category: tx.Category,
-      Balance: tx.Balance,
-    };
+  ).then((txs: transaction[]) => {
+    return txs.map((tx) => {
+      return {
+        ID: tx.ID,
+        AccountUUID: tx.AccountUUID,
+        EffectiveDate: new Date(tx.EffectiveDate),
+        EnteredDate: new Date(tx.EnteredDate),
+        Amount: tx.Amount,
+        Description: tx.Description,
+        Category: tx.Category,
+        Balance: tx.Balance,
+      }
+    })
   });
 }

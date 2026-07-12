@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -106,9 +108,9 @@ func (t *Transaction) Create(ctx context.Context, store datastore.Store) error {
 func (t *Transaction) TryClassify() error {
 	type reqFormat struct {
 		Description string  `json:"description"`
-	    Amount      float64 `json:"amount"`
-	    Label       string  `json:"label"`
-	    Error       string  `json:"error"`
+		Amount      float64 `json:"amount"`
+		Label       string  `json:"label"`
+		Error       string  `json:"error"`
 	}
 
 	payload := reqFormat{Description: t.Description, Amount: t.Amount}
@@ -143,7 +145,6 @@ func (t *Transaction) TryClassify() error {
 		return fmt.Errorf("endpoint returned error: %d (%s:%s)", resp.StatusCode, resp.Status, payload.Error)
 	}
 
-
 	err = json.Unmarshal(body, &payload)
 	if err != nil {
 		return fmt.Errorf("unable to unmarshal response payload: %w", err)
@@ -169,6 +170,28 @@ func (t *Transaction) UpdateCategory(ctx context.Context, store datastore.Store,
 		}
 		_t.Category = t.Category
 	}, dst)
+}
+
+func (t *Transaction) GetNextUncategorised(ctx context.Context, store datastore.Store) (*Transaction, error) {
+	txs, err := GetAll(ctx, store)
+	if err != nil {
+		return nil, fmt.Errorf("unable to get all transactions: %v", err)
+	}
+
+	found := false
+	slices.SortFunc(txs, func(a, b Transaction) int {
+		return int(a.EffectiveDate.Sub(b.EffectiveDate).Milliseconds())
+	})
+	for _, tx := range txs {
+		if found == true && tx.Category == "" {
+			return &tx, nil
+		}
+		if tx.ID == t.ID {
+			found = true
+		}
+	}
+
+	return nil, errors.New("could not find next uncategorised transaction")
 }
 
 func GetAll(ctx context.Context, store datastore.Store) ([]Transaction, error) {
