@@ -4,8 +4,8 @@
 
     let {
         accountArray = $bindable(),
-        resolver,
-        rejector,
+        resolver = $bindable(),
+        rejector = $bindable(),
     }: {
         accountArray: account[];
         resolver: ((uuid: string) => void) | null;

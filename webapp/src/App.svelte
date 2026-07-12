@@ -16,6 +16,7 @@
     import Settings from "./lib/components/Settings.svelte";
     import AccountSelect from "./lib/components/AccountSelect.svelte";
     import Stats from "./lib/components/Stats.svelte";
+    import SortTransaction from "./lib/components/SortTransaction.svelte";
     import type { category } from "../types/category";
 
     let transactions: transaction[] = $state([]);
@@ -33,7 +34,7 @@
     let accountSelected: boolean = $state(false);
 
     let resolveAccountPromise: ((uuid: string) => void) | null = $state(null);
-    let rejectAccountPromise: ((uuid: string) => void) | null = $state(null);
+    let rejectAccountPromise: (() => void) | null = $state(null);
 
     const money = Intl.NumberFormat("en-AU", {
         currency: "AUD",
@@ -117,35 +118,14 @@
         accounts = await getAllAccounts();
         getNewSortIndex();
     });
-
-    async function onCategorise(c: category) {
-        if (c.name == "Back") {
-            sortIndex--;
-            return;
-        }
-        if (c.name != "Skip") {
-            transactions[sortIndex] = await categoriseTransaction(
-                transactions[sortIndex],
-                c.name,
-            );
-        }
-        sortIndex++;
-        while (transactions[sortIndex].Category != "") {
-            sortIndex++;
-            console.log(
-                "transaction[%d] = %s",
-                sortIndex,
-                transactions[sortIndex].Category,
-            );
-        }
-    }
 </script>
 
 {#snippet element()}
     {#if modes[pageMode] == modeList}
         {@render table()}
     {:else if modes[pageMode] == modeSort}
-        {@render sort()}
+        <SortTransaction bind:accounts tx={transactions[sortIndex]} {categories}
+        ></SortTransaction>
     {:else if modes[pageMode] == modeStats}
         {@render stats()}
     {/if}
@@ -173,54 +153,6 @@
             </div>
         {/each}
     </div>
-{/snippet}
-
-{#snippet categoryButton(c: category, index: number)}
-    <button
-        class="px-2 col-span-1 cursor-pointer hover:border-gray-400 hover:text-gray-400"
-        onclick={() => onCategorise(c)}
-    >
-        <p class="text-slate-500">{index}</p>
-        <p>{c.emoji}</p>
-        <p>[ {c.name} ]</p>
-    </button>
-{/snippet}
-
-{#snippet sort()}
-    {#if transactions.length > 0 && sortIndex >= 0}
-        <div class="m-auto flex-col gap-5 flex">
-            <div class="p-5 flex flex-col items-center gap-3">
-                <div class="flex justify-between w-full">
-                    <p>
-                        {transactions[
-                            sortIndex
-                        ].EffectiveDate.toLocaleDateString()}
-                        [
-                        {accounts.find(
-                            (a) =>
-                                a.UUID === transactions[sortIndex].AccountUUID,
-                        )?.Name}
-                        ]
-                    </p>
-                    <p>{transactions[sortIndex].Category}</p>
-                </div>
-                <p class="text-5xl">
-                    {money.format(transactions[sortIndex].Amount)}
-                </p>
-                <p>[ {transactions[sortIndex].Description} ]</p>
-            </div>
-            <div class="w-full border border-dashed my-5"></div>
-            <div class="grid grid-cols-5 gap-5">
-                {#each categories as c, i}
-                    {@render categoryButton(c, i + 1)}
-                {/each}
-            </div>
-        </div>
-    {:else if transactions.length == 0}
-        <div class="mx-auto p-5">Upload transactions to get started.</div>
-    {:else if sortIndex <= 0}
-        <div class="p-5 mx-auto">[ All transactions have been sorted ]</div>
-    {/if}
 {/snippet}
 
 {#snippet stats()}
