@@ -8,12 +8,16 @@
 
     let {
         tx,
-        accounts = $bindable(),
+        acct = $bindable(),
         categories = $bindable(),
+        iterate = true,
+        showDetails = true,
     }: {
         tx: transaction;
-        accounts: account[];
+        acct: string;
         categories: category[];
+        iterate?: boolean;
+        showDetails?: boolean;
     } = $props();
 
     const money = Intl.NumberFormat("en-AU", {
@@ -23,7 +27,9 @@
 
     async function onCategorise(c: category) {
         let txs = await categoriseTransaction(tx, c.name);
-        tx = txs[1];
+        if (iterate) {
+            tx = txs[1];
+        }
     }
 </script>
 
@@ -41,27 +47,28 @@
 <main>
     {#if tx != undefined}
         <div class="m-auto flex-col gap-5 flex">
-            <div class="p-5 flex flex-col items-center gap-3">
-                <div class="flex justify-between w-full">
-                    <p>
-                        {tx.EffectiveDate.toLocaleDateString()}
-                        [
-                        {accounts.find((a) => a.UUID === tx.AccountUUID)?.Name}
-                        ]
+            {#if showDetails}
+                <div class="p-5 flex flex-col items-center gap-3">
+                    <div class="flex justify-between w-full">
+                        <p>
+                            {tx.EffectiveDate.toLocaleDateString()}
+                            [ {acct}]
+                        </p>
+                        <p>{tx.Category}</p>
+                    </div>
+                    <p class="text-5xl">
+                        {money.format(tx.Amount)}
                     </p>
-                    <p>{tx.Category}</p>
+                    <p>[ {tx.Description} ]</p>
                 </div>
-                <p class="text-5xl">
-                    {money.format(tx.Amount)}
-                </p>
-                <p>[ {tx.Description} ]</p>
-            </div>
+            {/if}
             <div class="w-full border border-dashed my-5"></div>
             <div class="grid grid-cols-5 gap-5">
                 {#each categories as c, i}
                     {@render categoryButton(c, i + 1)}
                 {/each}
             </div>
+            <div class="w-full border border-dashed my-5"></div>
         </div>
     {:else}
         <div class="mx-auto p-5">No transaction selected.</div>
