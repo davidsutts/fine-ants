@@ -16,11 +16,16 @@ func registerEntities(store datastore.Store) {
 
 func (svc *service) getStore(ctx context.Context) {
 	kind := "cloud"
-	if svc.dev {
+	id := "fine-ants"
+	if svc.local {
 		kind = "file"
 	}
+	if svc.dev {
+		kind = "file"
+		id = "fine-ants.dev"
+	}
 	var err error
-	svc.store, err = datastore.NewStore(ctx, kind, "fine-ants", "")
+	svc.store, err = datastore.NewStore(ctx, kind, id, "")
 	if err != nil {
 		log.Fatalf("unable to get store: %v", err)
 	}

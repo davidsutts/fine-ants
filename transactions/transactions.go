@@ -44,7 +44,11 @@ func (s *Transaction) GetCache() datastore.Cache {
 	return nil
 }
 
-func ParseTransactionsFromCSV(data []byte) ([]Transaction, error) {
+// TransactionFilter is a filter to apply to a transaction when parsing. The function
+// should return true for a transaction to filter out.
+type TransactionFilter func(Transaction) bool
+
+func ParseTransactionsFromCSV(data []byte, filters ...TransactionFilter) ([]Transaction, error) {
 	r := csv.NewReader(bytes.NewBuffer(data))
 	records, err := r.ReadAll()
 	if err != nil {
@@ -54,7 +58,7 @@ func ParseTransactionsFromCSV(data []byte) ([]Transaction, error) {
 	trans := []Transaction{}
 	for _, row := range records[1:] {
 
-		enteredDate, err := time.Parse("02/01/2006", row[1])
+		enteredDate, err := time.Parse("2/01/2006", row[1])
 		if err != nil {
 			return nil, fmt.Errorf("unable to parse entered date: %v", err)
 		}
@@ -63,7 +67,7 @@ func ParseTransactionsFromCSV(data []byte) ([]Transaction, error) {
 		if row[0] == "" {
 			effectiveDate = enteredDate
 		} else {
-			effectiveDate, err = time.Parse("02/01/2006", row[0])
+			effectiveDate, err = time.Parse("2/01/2006", row[0])
 			if err != nil {
 				return nil, fmt.Errorf("unable to parse effective date: %v", err)
 			}

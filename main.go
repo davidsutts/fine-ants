@@ -33,6 +33,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ausocean/cloud/datastore"
 	"github.com/davidsutts/fine-ants/accounts"
@@ -49,6 +50,7 @@ const version = "0.0.1"
 type service struct {
 	store datastore.Store
 	dev   bool
+	local bool
 }
 
 // registerEndpoints registers the endpoints to be used in the app.
@@ -62,6 +64,7 @@ func (svc *service) registerEndpoints(app *fiber.App) {
 		Post("/categorise", svc.categoriseTransactionHandler).
 		Get("/get-all", svc.getAllTransactionsHandler).
 		Get("/download", svc.downloadTransactionsHandler)
+		// Delete("/:id", svc.deleteTransactionHandler)
 
 	api.Group("/accounts").
 		Post("/update", svc.updateAccountHandler).
@@ -83,11 +86,17 @@ func main() {
 	// Get CLI args.
 	port := flag.Int("port", 8080, "Port number to host webserver")
 	dev := flag.Bool("dev", false, "Run in development mode")
+	local := flag.Bool("local", false, "Run with local datastore")
 	flag.Parse()
 
 	svc.dev = *dev
 	if svc.dev {
 		log.Info("running in dev mode")
+	}
+
+	svc.local = *local
+	if svc.local {
+		log.Info("running in local mode")
 	}
 
 	svc.getStore(ctx)
@@ -101,6 +110,33 @@ func main() {
 // versionHandler handles requests to /version.
 func (svc *service) versionHandler(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"version": version})
+}
+
+func isInternalTransferTransaction(tx transactions.Transaction) bool {
+	// Normalised lowercase description.
+	desc := strings.ToLower(tx.Description)
+
+	// Joint to David.
+	if strings.Contains(desc, "ib tfr 103035238 to 103034389") {
+		return true
+	}
+
+	// Joint to Ella.
+	if strings.Contains(desc, "ib tfr 103035238 to 103035207") {
+		return true
+	}
+
+	// Ella to David.
+	if strings.Contains(desc, "ib tfr 103035207 to 103035238") {
+		return true
+	}
+
+	// David to Ella.
+	if strings.Contains(desc, "ib tfr 103035238 to 103035207") {
+		return true
+	}
+
+	return false
 }
 
 func (svc *service) parseTransactionsHandler(c *fiber.Ctx) error {
@@ -124,7 +160,8 @@ func (svc *service) parseTransactionsHandler(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"error": fmt.Sprintf("unable to read all transactions: %v", err)})
 	}
 
-	txs, err := transactions.ParseTransactionsFromCSV(data)
+	// Filter out internal transfers.
+	txs, err := transactions.ParseTransactionsFromCSV(data, isInternalTransferTransaction)
 	if err != nil {
 		log.Errorf("unable to parse transactions from CSV: %v", err)
 		return c.JSON(fiber.Map{"error": fmt.Sprintf("unable to parse transactions: %v", err)})
@@ -194,6 +231,10 @@ func (svc *service) categoriseTransactionHandler(c *fiber.Ctx) error {
 
 	return c.JSON([]transactions.Transaction{tx, *next})
 }
+
+// func (svc *service) deleteTransactionHandler(c *fiber.Ctx) error {
+// 	id := c.quer
+// }
 
 func (svc *service) downloadTransactionsHandler(c *fiber.Ctx) error {
 	txs, err := transactions.GetAll(c.Context(), svc.store)

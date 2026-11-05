@@ -14,21 +14,44 @@
     } = $props();
 
     let showSort = $state(false);
+    let focused = $state(false);
 
     const money = Intl.NumberFormat("en-AU", {
         currency: "AUD",
         style: "currency",
     });
+
+    function focus() {
+        focused = true;
+    }
+
+    function unfocus() {
+        focused = false;
+    }
+
+    function deleteTransaction(id: string) {}
 </script>
 
 <main>
-    <div class="grid grid-cols-6 shrink mx-auto gap-5">
+    <div
+        class="grid grid-cols-6 shrink mx-auto gap-5"
+        onmouseover={focus}
+        onmouseleave={unfocus}
+    >
         <p class="col-span-1">
             {tx.EnteredDate.toLocaleDateString("en-AU")}
         </p>
         <p class="col-span-1 font-bold text-lg text-right pr-5"></p>
         <div class="col-span-3 flex flex-col">
-            <p>{tx.Description}</p>
+            <div class="flex gap-2">
+                <p>{tx.Description}</p>
+                {#if focused}
+                    <button
+                        class="cursor-pointer"
+                        onclick={() => deleteTransaction(tx.ID)}>🗑️</button
+                    >
+                {/if}
+            </div>
             <button
                 class="text-slate-500 hover:text-slate-800 cursor-pointer w-fit"
                 onclick={() => {
@@ -48,6 +71,10 @@
     </div>
     {#if showSort}
         <SortTransaction
+            onChange={() => {
+                console.log("hello");
+                showSort = false;
+            }}
             {tx}
             {categories}
             {acct}

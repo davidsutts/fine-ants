@@ -8,12 +8,14 @@
 
     let {
         tx,
+        onChange,
         acct = $bindable(),
         categories = $bindable(),
         iterate = true,
         showDetails = true,
     }: {
         tx: transaction;
+        onChange: Function;
         acct: string;
         categories: category[];
         iterate?: boolean;
@@ -30,6 +32,7 @@
         if (iterate) {
             tx = txs[1];
         }
+        onChange();
     }
 </script>
 

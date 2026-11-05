@@ -62,3 +62,5 @@ export async function categoriseTransaction(
     })
   });
 }
+
+// export async function deleteTransaction(id: string): Promise<boolean> {}

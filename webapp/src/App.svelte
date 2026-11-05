@@ -16,6 +16,7 @@
     import Settings from "./lib/components/Settings.svelte";
     import AccountSelect from "./lib/components/AccountSelect.svelte";
     import Stats from "./lib/components/Stats.svelte";
+    import Table from "./lib/components/Table.svelte";
     import SortTransaction from "./lib/components/SortTransaction.svelte";
     import type { category } from "../types/category";
     import TransactionRow from "./lib/components/TransactionRow.svelte";
@@ -26,7 +27,7 @@
     const modeList = "LIST";
     const modeSort = "SORT";
     const modeStats = "STATS";
-    let pageMode: number = $state(2);
+    let pageMode: number = $state(0);
     const modes = [modeList, modeSort, modeStats];
 
     let accounts: account[] = $state([]);
@@ -138,17 +139,7 @@
 {/snippet}
 
 {#snippet table()}
-    <div>
-        {#each transactions as tx}
-            <TransactionRow
-                {tx}
-                {categories}
-                acct={accounts.find(
-                    (a) => a.UUID === transactions[sortIndex].AccountUUID,
-                )!.Name}
-            ></TransactionRow>
-        {/each}
-    </div>
+    <Table bind:accountArray={accounts} bind:transactions {categories}></Table>
 {/snippet}
 
 {#snippet stats()}
