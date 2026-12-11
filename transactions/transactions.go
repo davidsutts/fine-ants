@@ -97,14 +97,32 @@ func ParseTransactionsFromCSV(data []byte, filters ...TransactionFilter) ([]Tran
 	return trans, nil
 }
 
-func GetTransactionHash(effectiveDate time.Time, amount, balance float64, desc string, uuid string) string {
-	data := fmt.Appendf(nil, "%v:%f:%f:%s", effectiveDate, amount, balance, desc)
+// NaturalKey uniquely identifies a transaction independent of its description.
+type NaturalKey struct {
+	AccountUUID   string
+	EffectiveDate time.Time
+	Amount        float64
+	Balance       float64
+}
+
+// NaturalKey returns the key used to detect duplicate transactions.
+func (t Transaction) NaturalKey() NaturalKey {
+	return NaturalKey{
+		AccountUUID:   t.AccountUUID,
+		EffectiveDate: t.EffectiveDate,
+		Amount:        t.Amount,
+		Balance:       t.Balance,
+	}
+}
+
+func GetTransactionHash(effectiveDate time.Time, amount, balance float64, uuid string) string {
+	data := fmt.Appendf(nil, "%s:%v:%f:%f", uuid, effectiveDate, amount, balance)
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 // Create will try to create a transaction.
 func (t *Transaction) Create(ctx context.Context, store datastore.Store) error {
-	t.ID = GetTransactionHash(t.EffectiveDate, t.Amount, t.Balance, t.Description, t.AccountUUID)
+	t.ID = GetTransactionHash(t.EffectiveDate, t.Amount, t.Balance, t.AccountUUID)
 	key := store.NameKey(TypeTransaction, t.ID)
 	return store.Create(ctx, key, t)
 }
@@ -163,7 +181,7 @@ func (t *Transaction) TryClassify() error {
 func (t *Transaction) UpdateCategory(ctx context.Context, store datastore.Store, category string) error {
 	id := t.ID
 	if id == "" {
-		id = GetTransactionHash(t.EffectiveDate, t.Amount, t.Balance, t.Description, t.AccountUUID)
+		id = GetTransactionHash(t.EffectiveDate, t.Amount, t.Balance, t.AccountUUID)
 	}
 
 	dst := &Transaction{}
