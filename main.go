@@ -31,6 +31,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,28 +113,34 @@ func (svc *service) versionHandler(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"version": version})
 }
 
+// ownAccountNumbers are the account numbers used in transfers between the
+// user's own accounts, in any bank format.
+var ownAccountNumbers = map[string]struct{}{
+	"103025429": {},
+	"103026021": {},
+	"103034389": {},
+	"103035207": {},
+	"103035238": {},
+	"103042128": {},
+}
+
+var accountNumberPattern = regexp.MustCompile(`\d{6,}`)
+
+func normaliseDescription(desc string) string {
+	return strings.Join(strings.Fields(strings.ToLower(desc)), " ")
+}
+
 func isInternalTransferTransaction(tx transactions.Transaction) bool {
-	// Normalised lowercase description.
-	desc := strings.ToLower(tx.Description)
+	desc := normaliseDescription(tx.Description)
 
-	// Joint to David.
-	if strings.Contains(desc, "ib tfr 103035238 to 103034389") {
-		return true
+	for _, num := range accountNumberPattern.FindAllString(desc, -1) {
+		if _, ok := ownAccountNumbers[num]; ok {
+			return true
+		}
 	}
 
-	// Joint to Ella.
-	if strings.Contains(desc, "ib tfr 103035238 to 103035207") {
-		return true
-	}
-
-	// Ella to David.
-	if strings.Contains(desc, "ib tfr 103035207 to 103035238") {
-		return true
-	}
-
-	// David to Ella.
-	if strings.Contains(desc, "ib tfr 103035238 to 103035207") {
-		return true
+	if strings.Contains(desc, "ib tfr") {
+		log.Infof("unmatched IB TFR transaction: %q", tx.Description)
 	}
 
 	return false
