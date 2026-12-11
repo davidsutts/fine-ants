@@ -115,6 +115,27 @@ func (t Transaction) NaturalKey() NaturalKey {
 	}
 }
 
+// FilterNew returns the incoming transactions that do not already exist, also
+// removing duplicates within incoming. Existing and incoming transactions must
+// have their AccountUUID set.
+func FilterNew(existing, incoming []Transaction) []Transaction {
+	seen := make(map[NaturalKey]struct{}, len(existing)+len(incoming))
+	for _, tx := range existing {
+		seen[tx.NaturalKey()] = struct{}{}
+	}
+
+	filtered := make([]Transaction, 0, len(incoming))
+	for _, tx := range incoming {
+		key := tx.NaturalKey()
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		filtered = append(filtered, tx)
+	}
+	return filtered
+}
+
 func GetTransactionHash(effectiveDate time.Time, amount, balance float64, uuid string) string {
 	data := fmt.Appendf(nil, "%s:%v:%f:%f", uuid, effectiveDate, amount, balance)
 	return fmt.Sprintf("%x", sha256.Sum256(data))

@@ -167,12 +167,20 @@ func (svc *service) parseTransactionsHandler(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"error": fmt.Sprintf("unable to parse transactions: %v", err)})
 	}
 
-	for _, tx := range txs {
+	for i := range txs {
+		txs[i].AccountUUID = account
+	}
+
+	existing, err := transactions.GetAll(c.Context(), svc.store)
+	if err != nil {
+		return fmt.Errorf("unable to get existing transactions: %v", err)
+	}
+
+	for _, tx := range transactions.FilterNew(existing, txs) {
 		if err := tx.TryClassify(); err != nil {
 			log.Errorf("failed to classify transaction: %v", err)
 		}
 
-		tx.AccountUUID = account
 		err := tx.Create(c.Context(), svc.store)
 		if err != nil && err != datastore.ErrEntityExists {
 			log.Errorf("unable to create transaction (%s): %v", tx.Description, err)
