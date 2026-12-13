@@ -238,11 +238,22 @@ func (t *Transaction) GetNextUncategorised(ctx context.Context, store datastore.
 }
 
 func GetAll(ctx context.Context, store datastore.Store) ([]Transaction, error) {
-	q := store.NewQuery(TypeTransaction, false, "ID")
 	txs := []Transaction{}
-	_, err := store.GetAll(ctx, q, &txs)
-	if err != nil {
-		return nil, fmt.Errorf("unable to get all transactions: %v", err)
+	for offset := 0; ; offset += datastore.MaxKeys {
+		q := store.NewQuery(TypeTransaction, false, "ID")
+		q.Order("ID")
+		q.Limit(datastore.MaxKeys)
+		q.Offset(offset)
+
+		page := []Transaction{}
+		keys, err := store.GetAll(ctx, q, &page)
+		if err != nil {
+			return nil, fmt.Errorf("unable to get all transactions: %v", err)
+		}
+		txs = append(txs, page...)
+		if len(keys) < datastore.MaxKeys {
+			break
+		}
 	}
 	return txs, nil
 }

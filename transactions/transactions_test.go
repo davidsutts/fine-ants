@@ -1,9 +1,42 @@
 package transactions
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	"github.com/ausocean/cloud/datastore"
 )
+
+func TestGetAllPagesBeyondMaxKeys(t *testing.T) {
+	ctx := context.Background()
+	store, err := datastore.NewStore(ctx, "file", "test", t.TempDir())
+	if err != nil {
+		t.Fatalf("unable to create store: %v", err)
+	}
+	datastore.RegisterEntity(TypeTransaction, func() datastore.Entity { return &Transaction{} })
+
+	want := datastore.MaxKeys + 5
+	for i := 0; i < want; i++ {
+		tx := &Transaction{
+			AccountUUID:   "acct",
+			EffectiveDate: time.Unix(int64(i), 0).UTC(),
+			Amount:        float64(i),
+			Balance:       float64(i),
+		}
+		if err := tx.Create(ctx, store); err != nil {
+			t.Fatalf("unable to create transaction: %v", err)
+		}
+	}
+
+	txs, err := GetAll(ctx, store)
+	if err != nil {
+		t.Fatalf("unable to get all transactions: %v", err)
+	}
+	if len(txs) != want {
+		t.Fatalf("expected %d transactions, got %d", want, len(txs))
+	}
+}
 
 func TestNaturalKeyIgnoresDescription(t *testing.T) {
 	date := time.Date(2026, 2, 19, 0, 0, 0, 0, time.UTC)
