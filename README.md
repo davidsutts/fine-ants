@@ -24,38 +24,40 @@ Fine-Ants is a minimalist, high-performance personal finance tracker designed to
 ### Prerequisites
 - [Go](https://go.dev/doc/install) (1.21+)
 - [Node.js & npm](https://nodejs.org/)
-- [Vite](https://vitejs.dev/)
+- Python 3 (for the classifier microservice)
 
-### 1. Setup the Backend
-Navigate to the root directory and install dependencies:
-```bash
-go mod tidy
-
-```
-
-Run the server:
-
-```bash
-# Default port 8080
-go run main.go
-
-# Or run in dev mode with a custom port
-go run main.go -port 3000 -dev
-
-```
-
-### 2. Setup the Frontend
-
-Navigate to your webapp directory:
-
+### Dev mode (Vite + Go API + classifier)
+Runs the Go API (`-dev`, file store `fine-ants.dev`), Vite dev server, and the Python classifier together:
 ```bash
 cd webapp
 npm install
-npm run dev
+npm run dev:full
+```
+- Frontend: `http://localhost:5173` (proxies `/api` to Go)
+- Go API: `http://localhost:8080`
+- Classifier: `http://localhost:5050`
 
+### Local "prod" mode (built frontend served by Go)
+Builds the frontend and runs Go (`-local`, file store `fine-ants`) plus the classifier:
+```bash
+cd webapp
+npm run build:start
+```
+Then open `http://localhost:8080` (Go serves `webapp/dist`).
+
+To run without rebuilding:
+```bash
+cd webapp
+npm run start:local
 ```
 
-The frontend will typically be available at `http://localhost:5173`.
+### Backend only
+```bash
+go mod tidy
+go run . -dev -port 8080     # dev mode (file store: fine-ants.dev, no static frontend)
+go run . -local -port 8080   # local prod mode (file store: fine-ants, serves webapp/dist)
+go run . -port 8080          # cloud datastore
+```
 
 ## 📖 Roadmap & "What it could be"
 

@@ -105,6 +105,17 @@ func main() {
 	app := fiber.New(fiber.Config{ErrorHandler: errorHandler})
 	svc.registerEndpoints(app)
 
+	// In local/prod mode serve the built frontend; in dev mode use Vite.
+	if !svc.dev {
+		app.Static("/", "./webapp/dist")
+		app.Get("/*", func(c *fiber.Ctx) error {
+			if strings.HasPrefix(c.Path(), "/api") {
+				return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "not found"})
+			}
+			return c.SendFile("./webapp/dist/index.html")
+		})
+	}
+
 	log.Fatal(app.Listen(fmt.Sprintf(":%d", *port)))
 }
 

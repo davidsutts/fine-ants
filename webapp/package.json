@@ -7,7 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
+    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
+    "dev:api": "sh -c 'cd .. && go run . -dev -port 8080'",
+    "dev:classifier": "sh -c 'cd ../python && python3 classify-microservice.py'",
+    "dev:stack": "sh -c 'trap \"kill 0\" EXIT INT TERM; npm run dev:classifier & npm run dev:api & wait'",
+    "dev:full": "sh -c 'trap \"kill 0\" EXIT INT TERM; npm run dev:classifier & npm run dev:api & npm run dev & wait'",
+    "build:start": "sh -c 'npm run build && trap \"kill 0\" EXIT INT TERM; (cd ../python && python3 classify-microservice.py) & (cd .. && go run . -local -port 8080) & wait'",
+    "start:local": "sh -c 'trap \"kill 0\" EXIT INT TERM; (cd ../python && python3 classify-microservice.py) & (cd .. && go run . -local -port 8080) & wait'"
   },
   "devDependencies": {
     "@iconify-json/material-symbols": "^1.2.53",
