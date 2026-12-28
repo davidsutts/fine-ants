@@ -90,3 +90,102 @@ func TestNaturalKeyIncludesAccount(t *testing.T) {
 		t.Fatal("expected natural keys to differ for different accounts")
 	}
 }
+
+func TestNaturalKeyCanonicalisesTimeAndMoney(t *testing.T) {
+	now := time.Now().UTC()
+	withoutMono := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), time.UTC)
+	loc := time.FixedZone("AEST", 10*60*60)
+
+	a := Transaction{AccountUUID: "acct", EffectiveDate: now, Amount: 289.26, Balance: 1000.12}
+	b := Transaction{AccountUUID: "acct", EffectiveDate: withoutMono.In(loc), Amount: 289.260000000002, Balance: 1000.1200000000001}
+
+	if a.NaturalKey() != b.NaturalKey() {
+		t.Fatalf("natural keys differ: %v != %v", a.NaturalKey(), b.NaturalKey())
+	}
+	if a.NaturalKey().Hash() != b.NaturalKey().Hash() {
+		t.Fatalf("hashes differ: %s != %s", a.NaturalKey().Hash(), b.NaturalKey().Hash())
+	}
+	if GetTransactionHash(now, a.Amount, a.Balance, "acct") != a.NaturalKey().Hash() {
+		t.Fatal("GetTransactionHash does not match NaturalKey hash")
+	}
+}
+
+func testStore(t *testing.T) datastore.Store {
+	t.Helper()
+	store, err := datastore.NewStore(context.Background(), "file", "test", t.TempDir())
+	if err != nil {
+		t.Fatalf("unable to create store: %v", err)
+	}
+	datastore.RegisterEntity(TypeTransaction, func() datastore.Entity { return &Transaction{} })
+	return store
+}
+
+func TestCreateUsesCanonicalHashAndIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	date := time.Date(2026, 5, 19, 0, 0, 0, 0, time.UTC)
+
+	tx := Transaction{AccountUUID: "acct", EffectiveDate: date, Description: "First", Amount: -1.23, Balance: 10}
+	if err := tx.Create(ctx, store); err != nil {
+		t.Fatalf("unable to create transaction: %v", err)
+	}
+	if tx.ID != tx.NaturalKey().Hash() {
+		t.Fatalf("expected canonical ID %s, got %s", tx.NaturalKey().Hash(), tx.ID)
+	}
+
+	duplicate := tx
+	duplicate.ID = ""
+	duplicate.Description = "Different description format"
+	if err := duplicate.Create(ctx, store); err != datastore.ErrEntityExists {
+		t.Fatalf("expected ErrEntityExists, got %v", err)
+	}
+
+	txs, err := GetAll(ctx, store)
+	if err != nil {
+		t.Fatalf("unable to get all transactions: %v", err)
+	}
+	if len(txs) != 1 {
+		t.Fatalf("expected 1 transaction, got %d", len(txs))
+	}
+}
+
+func TestFilterNewSkipsLegacyIDExisting(t *testing.T) {
+	date := time.Date(2026, 2, 19, 0, 0, 0, 0, time.UTC)
+	existing := Transaction{
+		ID: "legacy-description-hash", AccountUUID: "acct", EffectiveDate: date,
+		Description: "Payroll Credit CALHN PAYROLL 654988 3111011", Amount: 4622.27, Balance: 141542.72,
+	}
+	incoming := Transaction{
+		AccountUUID: "acct", EffectiveDate: date.In(time.FixedZone("AEST", 10*60*60)),
+		Description: "Payroll Credit CALHN PAYROLL", Amount: 4622.27, Balance: 141542.72,
+	}
+
+	if got := FilterNew([]Transaction{existing}, []Transaction{incoming}); len(got) != 0 {
+		t.Fatalf("expected no new transactions, got %+v", got)
+	}
+}
+
+func TestUpdateCategoryUsesCanonicalHashWhenIDMissing(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	tx := Transaction{
+		AccountUUID: "acct", EffectiveDate: time.Date(2026, 5, 19, 0, 0, 0, 0, time.UTC),
+		Description: "Coffee", Amount: -4.5, Balance: 20,
+	}
+	if err := tx.Create(ctx, store); err != nil {
+		t.Fatalf("unable to create transaction: %v", err)
+	}
+	tx.ID = ""
+	tx.Category = "Dining"
+	if err := tx.UpdateCategory(ctx, store, tx.Category); err != nil {
+		t.Fatalf("unable to update category: %v", err)
+	}
+
+	txs, err := GetAll(ctx, store)
+	if err != nil {
+		t.Fatalf("unable to get all transactions: %v", err)
+	}
+	if len(txs) != 1 || txs[0].Category != "Dining" {
+		t.Fatalf("expected category Dining on one transaction, got %+v", txs)
+	}
+}

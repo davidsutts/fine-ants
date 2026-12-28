@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -97,6 +98,15 @@ func ParseTransactionsFromCSV(data []byte, filters ...TransactionFilter) ([]Tran
 	return trans, nil
 }
 
+func canonicalDate(t time.Time) time.Time {
+	u := t.UTC()
+	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func canonicalCents(v float64) int64 {
+	return int64(math.Round(v * 100))
+}
+
 // NaturalKey uniquely identifies a transaction independent of its description.
 type NaturalKey struct {
 	AccountUUID   string
@@ -105,14 +115,25 @@ type NaturalKey struct {
 	Balance       float64
 }
 
-// NaturalKey returns the key used to detect duplicate transactions.
+// NaturalKey returns the canonical key used to detect duplicate transactions.
 func (t Transaction) NaturalKey() NaturalKey {
 	return NaturalKey{
 		AccountUUID:   t.AccountUUID,
-		EffectiveDate: t.EffectiveDate,
-		Amount:        t.Amount,
-		Balance:       t.Balance,
+		EffectiveDate: canonicalDate(t.EffectiveDate),
+		Amount:        float64(canonicalCents(t.Amount)) / 100,
+		Balance:       float64(canonicalCents(t.Balance)) / 100,
 	}
+}
+
+// Hash returns the canonical entity ID for the transaction identified by the key.
+func (k NaturalKey) Hash() string {
+	data := fmt.Appendf(nil, "v2\x00%s\x00%s\x00%d\x00%d",
+		k.AccountUUID,
+		canonicalDate(k.EffectiveDate).Format(time.DateOnly),
+		canonicalCents(k.Amount),
+		canonicalCents(k.Balance),
+	)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 // FilterNew returns the incoming transactions that do not already exist, also
@@ -137,13 +158,17 @@ func FilterNew(existing, incoming []Transaction) []Transaction {
 }
 
 func GetTransactionHash(effectiveDate time.Time, amount, balance float64, uuid string) string {
-	data := fmt.Appendf(nil, "%s:%v:%f:%f", uuid, effectiveDate, amount, balance)
-	return fmt.Sprintf("%x", sha256.Sum256(data))
+	return (NaturalKey{
+		AccountUUID:   uuid,
+		EffectiveDate: effectiveDate,
+		Amount:        amount,
+		Balance:       balance,
+	}).Hash()
 }
 
 // Create will try to create a transaction.
 func (t *Transaction) Create(ctx context.Context, store datastore.Store) error {
-	t.ID = GetTransactionHash(t.EffectiveDate, t.Amount, t.Balance, t.AccountUUID)
+	t.ID = t.NaturalKey().Hash()
 	key := store.NameKey(TypeTransaction, t.ID)
 	return store.Create(ctx, key, t)
 }
@@ -202,7 +227,7 @@ func (t *Transaction) TryClassify() error {
 func (t *Transaction) UpdateCategory(ctx context.Context, store datastore.Store, category string) error {
 	id := t.ID
 	if id == "" {
-		id = GetTransactionHash(t.EffectiveDate, t.Amount, t.Balance, t.AccountUUID)
+		id = t.NaturalKey().Hash()
 	}
 
 	dst := &Transaction{}
@@ -211,7 +236,7 @@ func (t *Transaction) UpdateCategory(ctx context.Context, store datastore.Store,
 		if !ok {
 			return
 		}
-		_t.Category = t.Category
+		_t.Category = category
 	}, dst)
 }
 
