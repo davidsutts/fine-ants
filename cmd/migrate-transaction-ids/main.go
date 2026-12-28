@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/davidsutts/fine-ants/stores"
 	"log"
 	"os"
 	"time"
@@ -16,6 +17,8 @@ import (
 )
 
 func registerEntities() {
+	datastore.RegisterEntity(stores.TypeStore, func() datastore.Entity { return &stores.Store{} })
+	datastore.RegisterEntity(stores.TypeRule, func() datastore.Entity { return &stores.Rule{} })
 	datastore.RegisterEntity(transactions.TypeTransaction, func() datastore.Entity { return &transactions.Transaction{} })
 	datastore.RegisterEntity(accounts.TypeAccount, func() datastore.Entity { return &accounts.Account{} })
 }

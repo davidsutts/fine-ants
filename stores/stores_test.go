@@ -6,9 +6,9 @@ import (
 
 func TestNormaliseDescriptor(t *testing.T) {
 	tests := []struct {
-		desc    string
-		wantKey string
-		wantCard string
+		desc        string
+		wantKey     string
+		wantCard    string
 		wantGeneric bool
 	}{
 		{"VISA PURCHASE ALDI STORES              8594", "ALDI STORES", "8594", false},
@@ -45,12 +45,7 @@ func TestMatchRulePrefersSpecificCard(t *testing.T) {
 func TestSuggestUsesHistory(t *testing.T) {
 	stores := map[string]Store{"s1": {ID: "s1", Name: "Aldi"}}
 	rules := []Rule{{ID: "r1", StoreID: "s1", DescriptorKey: "ALDI STORES", Exact: true}}
-	prior := []struct {
-		Description string
-		AccountUUID string
-		Amount      float64
-		StoreID     string
-	}{{Description: "VISA PURCHASE ALDI STORES              8594", AccountUUID: "a", Amount: -10, StoreID: "s1"}}
+	prior := []PriorTransaction{{Description: "VISA PURCHASE ALDI STORES              8594", AccountUUID: "a", Amount: -10, StoreID: "s1"}}
 	s := Suggest("VISA PURCHASE ALDI STORES              8594", "a", rules, stores, prior)
 	if len(s) == 0 || s[0].StoreID != "s1" {
 		t.Fatalf("expected s1 suggestion, got %+v", s)

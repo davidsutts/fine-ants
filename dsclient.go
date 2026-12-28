@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/davidsutts/fine-ants/stores"
 
 	"github.com/ausocean/cloud/datastore"
 	"github.com/davidsutts/fine-ants/accounts"
@@ -10,6 +11,8 @@ import (
 )
 
 func registerEntities(store datastore.Store) {
+	datastore.RegisterEntity(stores.TypeStore, func() datastore.Entity { return &stores.Store{} })
+	datastore.RegisterEntity(stores.TypeRule, func() datastore.Entity { return &stores.Rule{} })
 	datastore.RegisterEntity(transactions.TypeTransaction, func() datastore.Entity { return &transactions.Transaction{} })
 	datastore.RegisterEntity(accounts.TypeAccount, func() datastore.Entity { return &accounts.Account{} })
 }

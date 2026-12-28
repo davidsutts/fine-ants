@@ -165,7 +165,6 @@ func NormaliseDescriptor(desc string) (key string, cardLast4 string, channel str
 		key = spaceRe.ReplaceAllString(strings.TrimSpace(key), " ")
 	}
 
-
 	lk := strings.TrimSpace(key)
 	generic = lk == "" || lk == "PAYPAL" || strings.HasPrefix(lk, "PAYPAL ") ||
 		strings.HasPrefix(lk, "SQ *") || strings.HasPrefix(lk, "EBAY O*") ||
@@ -242,14 +241,16 @@ type Suggestion struct {
 	Confidence float64 `json:"Confidence"`
 }
 
-// Suggest stores for a transaction based on existing rules and historical mappings.
-// prior is a list of previously identified transactions (storeID must be set).
-func Suggest(desc, accountUUID string, rules []Rule, storesByID map[string]Store, prior []struct {
+type PriorTransaction struct {
 	Description string
 	AccountUUID string
 	Amount      float64
 	StoreID     string
-}) []Suggestion {
+}
+
+// Suggest stores for a transaction based on existing rules and historical mappings.
+// prior is a list of previously identified transactions (storeID must be set).
+func Suggest(desc, accountUUID string, rules []Rule, storesByID map[string]Store, prior []PriorTransaction) []Suggestion {
 	key, _, _, generic := NormaliseDescriptor(desc)
 	scores := map[string]int{}
 	reasons := map[string]string{}

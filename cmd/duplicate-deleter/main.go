@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"flag"
 	"fmt"
+	"github.com/davidsutts/fine-ants/stores"
 	"log"
 	"os"
 	"sort"
@@ -16,6 +17,8 @@ import (
 )
 
 func registerEntities(store datastore.Store) {
+	datastore.RegisterEntity(stores.TypeStore, func() datastore.Entity { return &stores.Store{} })
+	datastore.RegisterEntity(stores.TypeRule, func() datastore.Entity { return &stores.Rule{} })
 	datastore.RegisterEntity(transactions.TypeTransaction, func() datastore.Entity { return &transactions.Transaction{} })
 	datastore.RegisterEntity(accounts.TypeAccount, func() datastore.Entity { return &accounts.Account{} })
 }

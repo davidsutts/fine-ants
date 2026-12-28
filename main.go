@@ -38,6 +38,7 @@ import (
 
 	"github.com/ausocean/cloud/datastore"
 	"github.com/davidsutts/fine-ants/accounts"
+	"github.com/davidsutts/fine-ants/stores"
 	"github.com/davidsutts/fine-ants/transactions"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/log"
@@ -62,10 +63,20 @@ func (svc *service) registerEndpoints(app *fiber.App) {
 
 	api.Group("/transaction").
 		Post("/parse", svc.parseTransactionsHandler).
+		Post("/identify", svc.identifyTransactionHandler).
 		Post("/categorise", svc.categoriseTransactionHandler).
 		Get("/get-all", svc.getAllTransactionsHandler).
 		Get("/download", svc.downloadTransactionsHandler)
 		// Delete("/:id", svc.deleteTransactionHandler)
+
+	api.Group("/store").
+		Get("/get-all", svc.getAllStoresHandler).
+		Post("/create", svc.createStoreHandler).
+		Post("/update", svc.updateStoreHandler).
+		Post("/delete/:id", svc.deleteStoreHandler).
+		Post("/rule/create", svc.createRuleHandler).
+		Post("/rule/delete/:id", svc.deleteRuleHandler).
+		Post("/suggest", svc.suggestStoreHandler)
 
 	api.Group("/accounts").
 		Post("/update", svc.updateAccountHandler).
@@ -194,7 +205,13 @@ func (svc *service) parseTransactionsHandler(c *fiber.Ctx) error {
 		return fmt.Errorf("unable to get existing transactions: %v", err)
 	}
 
+	rules, err := stores.GetAllRules(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+
 	for _, tx := range transactions.FilterNew(existing, txs) {
+		tx.StoreID = stores.ResolveStoreID(tx.Description, tx.AccountUUID, rules)
 		if err := tx.TryClassify(); err != nil {
 			log.Errorf("failed to classify transaction: %v", err)
 		}
@@ -330,4 +347,212 @@ func (svc *service) deleteAccountHandler(c *fiber.Ctx) error {
 	}
 
 	return nil
+}
+
+type storeData struct {
+	Stores []stores.Store `json:"Stores"`
+	Rules  []stores.Rule  `json:"Rules"`
+}
+
+func (svc *service) getAllStoresHandler(c *fiber.Ctx) error {
+	st, err := stores.GetAllStores(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	rules, err := stores.GetAllRules(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	return c.JSON(storeData{Stores: st, Rules: rules})
+}
+
+func (svc *service) createStoreHandler(c *fiber.Ctx) error {
+	var req struct {
+		Name            string `json:"name"`
+		DefaultCategory string `json:"defaultCategory"`
+	}
+	if err := json.Unmarshal(c.Body(), &req); err != nil {
+		return err
+	}
+	s, err := stores.CreateStore(c.Context(), svc.store, req.Name, req.DefaultCategory)
+	if err != nil {
+		return err
+	}
+	return c.JSON(s)
+}
+
+func (svc *service) updateStoreHandler(c *fiber.Ctx) error {
+	var s stores.Store
+	if err := json.Unmarshal(c.Body(), &s); err != nil {
+		return err
+	}
+	if err := stores.UpdateStore(c.Context(), svc.store, s.ID, s.Name, s.DefaultCategory); err != nil {
+		return err
+	}
+	return c.JSON(s)
+}
+
+func (svc *service) deleteStoreHandler(c *fiber.Ctx) error {
+	return stores.DeleteStore(c.Context(), svc.store, c.Params("id"))
+}
+
+func (svc *service) createRuleHandler(c *fiber.Ctx) error {
+	var r stores.Rule
+	if err := json.Unmarshal(c.Body(), &r); err != nil {
+		return err
+	}
+	created, err := stores.CreateRule(c.Context(), svc.store, r)
+	if err != nil {
+		return err
+	}
+	return c.JSON(created)
+}
+
+func (svc *service) deleteRuleHandler(c *fiber.Ctx) error {
+	return stores.DeleteRule(c.Context(), svc.store, c.Params("id"))
+}
+
+func (svc *service) identifyTransactionHandler(c *fiber.Ctx) error {
+	var req struct {
+		ID              string `json:"ID"`
+		TransactionID   string `json:"transactionID"`
+		StoreID         string `json:"storeID"`
+		NewStoreName    string `json:"newStoreName"`
+		DefaultCategory string `json:"defaultCategory"`
+		CreateRule      bool   `json:"createRule"`
+		ApplyToMatching bool   `json:"applyToMatching"`
+		DescriptorKey   string `json:"descriptorKey"`
+		Exact           bool   `json:"exact"`
+		CardLast4       string `json:"cardLast4"`
+		AccountUUID     string `json:"accountUUID"`
+	}
+	if err := json.Unmarshal(c.Body(), &req); err != nil {
+		return err
+	}
+	id := req.TransactionID
+	if id == "" {
+		id = req.ID
+	}
+	if id == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "transaction ID is required"})
+	}
+
+	all, err := transactions.GetAll(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	var target *transactions.Transaction
+	for i := range all {
+		if all[i].ID == id {
+			target = &all[i]
+			break
+		}
+	}
+	if target == nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "transaction not found"})
+	}
+
+	storeID := req.StoreID
+	if strings.TrimSpace(req.NewStoreName) != "" {
+		created, err := stores.CreateStore(c.Context(), svc.store, req.NewStoreName, req.DefaultCategory)
+		if err != nil {
+			return err
+		}
+		storeID = created.ID
+	}
+	if storeID == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "store ID or new store name is required"})
+	}
+	allStores, err := stores.GetAllStores(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, s := range allStores {
+		if s.ID == storeID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "unknown store ID"})
+	}
+
+	var rule stores.Rule
+	if req.CreateRule {
+		key := req.DescriptorKey
+		if key == "" {
+			key, _, _, _ = stores.NormaliseDescriptor(target.Description)
+		}
+		if key == "" {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "descriptor key is required to create a rule"})
+		}
+		rule, err = stores.CreateRule(c.Context(), svc.store, stores.Rule{
+			StoreID:       storeID,
+			DescriptorKey: key,
+			Exact:         req.Exact,
+			CardLast4:     req.CardLast4,
+			AccountUUID:   req.AccountUUID,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	affected := []transactions.Transaction{*target}
+	if rule.ID != "" || req.ApplyToMatching {
+		for i := range all {
+			if all[i].ID == id || all[i].StoreID != "" {
+				continue
+			}
+			if rule.ID != "" {
+				if stores.MatchRule(rule, all[i].Description, all[i].AccountUUID) {
+					affected = append(affected, all[i])
+				}
+			} else {
+				key, card, _, _ := stores.NormaliseDescriptor(all[i].Description)
+				tkey, _, _, _ := stores.NormaliseDescriptor(target.Description)
+				if key == tkey && (req.CardLast4 == "" || req.CardLast4 == card) && (req.AccountUUID == "" || req.AccountUUID == all[i].AccountUUID) {
+					affected = append(affected, all[i])
+				}
+			}
+		}
+	}
+
+	for _, tx := range affected {
+		if err := tx.UpdateStoreID(c.Context(), svc.store, storeID); err != nil {
+			return err
+		}
+	}
+	return c.JSON(fiber.Map{"updated": affected, "store": storeID, "rule": rule})
+}
+
+func (svc *service) suggestStoreHandler(c *fiber.Ctx) error {
+	var tx transactions.Transaction
+	if err := json.Unmarshal(c.Body(), &tx); err != nil {
+		return err
+	}
+	all, err := transactions.GetAll(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	rules, err := stores.GetAllRules(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	allStores, err := stores.GetAllStores(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]stores.Store, len(allStores))
+	for _, s := range allStores {
+		byID[s.ID] = s
+	}
+	prior := make([]stores.PriorTransaction, 0, len(all))
+	for _, t := range all {
+		if t.StoreID != "" {
+			prior = append(prior, stores.PriorTransaction{t.Description, t.AccountUUID, t.Amount, t.StoreID})
+		}
+	}
+	return c.JSON(stores.Suggest(tx.Description, tx.AccountUUID, rules, byID, prior))
 }

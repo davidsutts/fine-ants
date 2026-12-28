@@ -1,9 +1,17 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/ausocean/cloud/datastore"
 	"github.com/davidsutts/fine-ants/transactions"
+	"github.com/gofiber/fiber/v2"
 )
 
 func TestIsInternalTransferTransaction(t *testing.T) {
@@ -27,4 +35,73 @@ func TestIsInternalTransferTransaction(t *testing.T) {
 			t.Errorf("isInternalTransferTransaction(%q) = %v, want %v", tt.desc, got, tt.want)
 		}
 	}
+}
+
+func TestIdentifyTransactionCreatesStoreAndAppliesRule(t *testing.T) {
+	app, svc := newTestApp(t)
+	date := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
+	tx := &transactions.Transaction{
+		AccountUUID:   "acct",
+		EffectiveDate: date,
+		Description:   "VISA PURCHASE ALDI STORES              8594",
+		Amount:        -13.95,
+		Balance:       578.98,
+	}
+	if err := tx.Create(context.Background(), svc.store); err != nil {
+		t.Fatal(err)
+	}
+	tx2 := &transactions.Transaction{
+		AccountUUID:   "acct",
+		EffectiveDate: date.AddDate(0, 0, 1),
+		Description:   "VISA PURCHASE ALDI STORES              8594",
+		Amount:        -17.91,
+		Balance:       561.07,
+	}
+	if err := tx2.Create(context.Background(), svc.store); err != nil {
+		t.Fatal(err)
+	}
+
+	body := `{"transactionID":"` + tx.ID + `","newStoreName":"Aldi Marion","createRule":true,"exact":true,"cardLast4":"8594"}`
+	resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/api/transaction/identify", strings.NewReader(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status: %d", resp.StatusCode)
+	}
+
+	all, err := transactions.GetAll(context.Background(), svc.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range all {
+		if got.StoreID == "" {
+			t.Fatalf("expected both transactions to have a store: %+v", got)
+		}
+	}
+	dataResp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/store/get-all", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data storeData
+	if err := json.NewDecoder(dataResp.Body).Decode(&data); err != nil {
+		t.Fatal(err)
+	}
+	if len(data.Stores) != 1 || data.Stores[0].Name != "Aldi Marion" || len(data.Rules) != 1 {
+		t.Fatalf("unexpected store data: %+v", data)
+	}
+}
+
+func newTestApp(t *testing.T) (*fiber.App, *service) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := datastore.NewStore(ctx, "file", "test", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &service{store: st}
+	registerEntities(st)
+	app := fiber.New()
+	svc.registerEndpoints(app)
+	return app, svc
 }

@@ -31,6 +31,7 @@ type Transaction struct {
 	Amount        float64
 	Balance       float64
 	Category      string
+	StoreID       string
 }
 
 const CatUncategorised string = "uncategorised"
@@ -222,6 +223,25 @@ func (t *Transaction) TryClassify() error {
 		t.Category = payload.Label
 	}
 	return nil
+}
+
+func (t *Transaction) UpdateStoreID(ctx context.Context, store datastore.Store, storeID string) error {
+	id := t.ID
+	if id == "" {
+		id = t.NaturalKey().Hash()
+	}
+	dst := &Transaction{}
+	err := store.Update(ctx, store.NameKey(TypeTransaction, id), func(e datastore.Entity) {
+		_t, ok := e.(*Transaction)
+		if !ok {
+			return
+		}
+		_t.StoreID = storeID
+	}, dst)
+	if err == nil {
+		t.StoreID = storeID
+	}
+	return err
 }
 
 func (t *Transaction) UpdateCategory(ctx context.Context, store datastore.Store, category string) error {

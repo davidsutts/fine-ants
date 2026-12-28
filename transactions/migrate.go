@@ -58,6 +58,18 @@ func chooseCategory(survivor Transaction, others []Transaction) string {
 	return ""
 }
 
+func chooseStoreID(survivor Transaction, others []Transaction) string {
+	if survivor.StoreID != "" {
+		return survivor.StoreID
+	}
+	for _, o := range others {
+		if o.StoreID != "" {
+			return o.StoreID
+		}
+	}
+	return ""
+}
+
 func reportConflicts(fn func(Conflict), key NaturalKey, survivor Transaction, chosen string, others []Transaction) {
 	if fn == nil || len(others) == 0 {
 		return
@@ -151,6 +163,7 @@ func MigrateTransactionIDs(ctx context.Context, store datastore.Store, opts Migr
 	for _, key := range keys {
 		survivor, others := pickSurvivor(groups[key])
 		chosen := chooseCategory(survivor, others)
+		chosenStore := chooseStoreID(survivor, others)
 		reportConflicts(opts.OnConflict, key, survivor, chosen, others)
 		res.DuplicateGroups++
 		res.DuplicatesDeleted += len(others)
@@ -164,6 +177,12 @@ func MigrateTransactionIDs(ctx context.Context, store datastore.Store, opts Migr
 					return res, fmt.Errorf("unable to update category for %s: %w", survivor.ID, err)
 				}
 			}
+			if chosenStore != survivor.StoreID {
+				survivor.StoreID = chosenStore
+				if err := survivor.UpdateStoreID(ctx, store, chosenStore); err != nil {
+					return res, fmt.Errorf("unable to update store for %s: %w", survivor.ID, err)
+				}
+			}
 			for _, o := range others {
 				if err := store.Delete(ctx, store.NameKey(TypeTransaction, o.ID)); err != nil {
 					return res, fmt.Errorf("unable to delete duplicate %s: %w", o.ID, err)
@@ -171,6 +190,7 @@ func MigrateTransactionIDs(ctx context.Context, store datastore.Store, opts Migr
 			}
 		}
 		survivor.Category = chosen
+		survivor.StoreID = chosenStore
 		survivors = append(survivors, survivor)
 		delete(groups, key)
 	}
