@@ -10,6 +10,8 @@ export type transaction = {
   Balance: number;
   Category: string;
   StoreID: string;
+  CategorySource: string;
+  CategoryConfidence: number;
 };
 
 const routeParseTransactions = "/api/transaction/parse";
@@ -30,6 +32,8 @@ export function getAllTransactions(): Promise<transaction[]> {
           Category: tx.Category,
           Balance: tx.Balance,
           StoreID: tx.StoreID ?? "",
+          CategorySource: tx.CategorySource ?? "",
+          CategoryConfidence: tx.CategoryConfidence ?? 0,
         };
       });
     },
@@ -61,6 +65,8 @@ export async function categoriseTransaction(
         Category: tx.Category,
         Balance: tx.Balance,
         StoreID: tx.StoreID ?? "",
+        CategorySource: tx.CategorySource ?? "",
+        CategoryConfidence: tx.CategoryConfidence ?? 0,
       }
     })
   });

@@ -2,6 +2,9 @@ package transactions
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -187,5 +190,52 @@ func TestUpdateCategoryUsesCanonicalHashWhenIDMissing(t *testing.T) {
 	}
 	if len(txs) != 1 || txs[0].Category != "Dining" {
 		t.Fatalf("expected category Dining on one transaction, got %+v", txs)
+	}
+}
+
+func TestTryClassifyStoresSourceAndConfidence(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"label":"Dining","confidence":0.91}`)
+	}))
+	defer srv.Close()
+	old := classifyURL
+	classifyURL = srv.URL
+	defer func() { classifyURL = old }()
+
+	tx := Transaction{Description: "VISA PURCHASE SQ *KOM COFFEE", Amount: -12}
+	if err := tx.TryClassify(); err != nil {
+		t.Fatal(err)
+	}
+	if tx.Category != "Dining" || tx.CategorySource != "auto" || tx.CategoryConfidence != 0.91 {
+		t.Fatalf("unexpected classification: %+v", tx)
+	}
+}
+
+func TestUpdateCategorySetsManualSource(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	tx := &Transaction{
+		AccountUUID:        "acct",
+		EffectiveDate:      time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
+		Description:        "VISA PURCHASE ALDI STORES 8594",
+		Amount:             -10,
+		Balance:            100,
+		Category:           "Groceries",
+		CategorySource:     "auto",
+		CategoryConfidence: 0.85,
+	}
+	if err := tx.Create(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.UpdateCategory(ctx, store, "Dining"); err != nil {
+		t.Fatal(err)
+	}
+	all, err := GetAll(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].Category != "Dining" || all[0].CategorySource != "manual" || all[0].CategoryConfidence != 0 {
+		t.Fatalf("unexpected stored transaction: %+v", all)
 	}
 }

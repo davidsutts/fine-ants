@@ -13,6 +13,7 @@
         acct = $bindable(),
         categories = $bindable(),
         stores,
+        transactions,
         onRefresh,
         iterate = true,
         showDetails = true,
@@ -22,6 +23,7 @@
         acct: string;
         categories: category[];
         stores: store[];
+        transactions: transaction[];
         onRefresh: () => void;
         iterate?: boolean;
         showDetails?: boolean;
@@ -36,6 +38,24 @@
 
     let storeName = $derived(
         stores.find((s) => s.ID === tx.StoreID)?.Name ?? "",
+    );
+
+    let history = $derived.by(() => {
+        const counts = new Map<string, number>();
+        for (const t of transactions) {
+            if (t.ID !== tx.ID && t.Category && (tx.StoreID ? t.StoreID === tx.StoreID : false)) {
+                counts.set(t.Category, (counts.get(t.Category) ?? 0) + 1);
+            }
+        }
+        return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    });
+
+    let sourceLabel = $derived(
+        tx.CategorySource === "auto"
+            ? `auto · ${Math.round((tx.CategoryConfidence ?? 0) * 100)}%`
+            : tx.CategorySource === "manual"
+              ? "manual"
+              : "",
     );
 
     async function onCategorise(c: category) {
@@ -68,7 +88,7 @@
                             {tx.EffectiveDate.toLocaleDateString()}
                             [ {acct}]
                         </p>
-                        <p>{tx.Category}</p>
+                        <p>{tx.Category} {sourceLabel ? `[ ${sourceLabel} ]` : ""}</p>
                     </div>
                     <p class="text-5xl">
                         {money.format(tx.Amount)}
@@ -76,6 +96,13 @@
                     <p class="text-xl font-bold">
                         {storeName || "[ Unknown store ]"}
                     </p>
+                    {#if history.length > 0}
+                        <p class="text-slate-500 text-sm">
+                            Store history: {history
+                                .map(([c, n]) => `${c} (${n})`)
+                                .join(", ")}
+                        </p>
+                    {/if}
                     <p>[ {tx.Description} ]</p>
                     {#if !storeName}
                         <button

@@ -144,6 +144,7 @@
                 tx={transactions[sortIndex]}
                 {categories}
                 stores={storeInfo.Stores}
+                {transactions}
                 onRefresh={refresh}
                 onChange={refresh}
             ></SortTransaction>
@@ -153,7 +154,13 @@
     {:else if modes[pageMode] == modeStats}
         {@render stats()}
     {:else if modes[pageMode] == modeStores}
-        <Stores data={storeInfo} {groups} onRefresh={refresh}></Stores>
+        <Stores
+            data={storeInfo}
+            {groups}
+            {transactions}
+            {categories}
+            onRefresh={refresh}
+        ></Stores>
     {/if}
 {/snippet}
 

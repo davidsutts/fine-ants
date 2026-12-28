@@ -272,6 +272,9 @@ func (svc *service) categoriseTransactionHandler(c *fiber.Ctx) error {
 		return fmt.Errorf("unable to get next transaction: %v", err)
 	}
 
+	tx.CategorySource = "manual"
+	tx.CategoryConfidence = 0
+
 	log.Infof("Categorised transaction: %+v", tx)
 
 	return c.JSON([]transactions.Transaction{tx, *next})
@@ -287,10 +290,22 @@ func (svc *service) downloadTransactionsHandler(c *fiber.Ctx) error {
 		return err
 	}
 
+	storeNames := map[string]string{}
+	allStores, err := stores.GetAllStores(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	for _, s := range allStores {
+		storeNames[s.ID] = s.Name
+	}
+
 	w := csv.NewWriter(c)
 	defer w.Flush()
+	if err := w.Write([]string{"Date", "Store", "Description", "Amount", "Category", "CategorySource"}); err != nil {
+		return err
+	}
 	for _, tx := range txs {
-		err = w.Write([]string{tx.EffectiveDate.String(), tx.Description, strconv.FormatFloat(tx.Amount, 'f', 2, 64), tx.Category})
+		err = w.Write([]string{tx.EffectiveDate.String(), storeNames[tx.StoreID], tx.Description, strconv.FormatFloat(tx.Amount, 'f', 2, 64), tx.Category, tx.CategorySource})
 		if err != nil {
 			log.Errorf("failed to write record")
 		}
@@ -553,7 +568,7 @@ func (svc *service) suggestStoreHandler(c *fiber.Ctx) error {
 	prior := make([]stores.PriorTransaction, 0, len(all))
 	for _, t := range all {
 		if t.StoreID != "" {
-			prior = append(prior, stores.PriorTransaction{t.Description, t.AccountUUID, t.Amount, t.StoreID})
+			prior = append(prior, stores.PriorTransaction{Description: t.Description, AccountUUID: t.AccountUUID, Amount: t.Amount, StoreID: t.StoreID})
 		}
 	}
 	return c.JSON(stores.Suggest(tx.Description, tx.AccountUUID, rules, byID, prior))

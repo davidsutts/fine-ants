@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ausocean/cloud/datastore"
+	"github.com/davidsutts/fine-ants/stores"
 	"github.com/davidsutts/fine-ants/transactions"
 	"github.com/gofiber/fiber/v2"
 )
@@ -104,4 +105,44 @@ func newTestApp(t *testing.T) (*fiber.App, *service) {
 	app := fiber.New()
 	svc.registerEndpoints(app)
 	return app, svc
+}
+
+func TestStoreGroupsAndSuggestEndpoints(t *testing.T) {
+	app, svc := newTestApp(t)
+	ctx := context.Background()
+	date := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	tx := &transactions.Transaction{
+		AccountUUID:   "acct",
+		EffectiveDate: date,
+		Description:   "VISA PURCHASE SQ *GAWLER &",
+		Amount:        -4,
+		Balance:       100,
+	}
+	if err := tx.Create(ctx, svc.store); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/store/groups", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var groups []storeGroup
+	if err := json.NewDecoder(resp.Body).Decode(&groups); err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 || groups[0].DescriptorKey != "SQ *GAWLER &" || !groups[0].Generic {
+		t.Fatalf("unexpected groups: %+v", groups)
+	}
+
+	suggestResp, err := app.Test(httptest.NewRequest(http.MethodPost, "/api/store/suggest", strings.NewReader(`{"Description":"VISA PURCHASE SQ *GAWLER &","AccountUUID":"acct"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var suggestions []stores.Suggestion
+	if err := json.NewDecoder(suggestResp.Body).Decode(&suggestions); err != nil {
+		t.Fatal(err)
+	}
+	if len(suggestions) != 0 {
+		t.Fatalf("expected no suggestions, got %+v", suggestions)
+	}
 }

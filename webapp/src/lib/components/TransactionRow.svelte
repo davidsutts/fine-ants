@@ -9,12 +9,14 @@
         acct,
         categories = $bindable(),
         stores,
+        transactions,
         onRefresh,
     }: {
         tx: transaction;
         acct: string;
         categories: category[];
         stores: store[];
+        transactions: transaction[];
         onRefresh: () => void;
     } = $props();
 
@@ -107,6 +109,7 @@
             {tx}
             {categories}
             {stores}
+            {transactions}
             {onRefresh}
             {acct}
             iterate={false}

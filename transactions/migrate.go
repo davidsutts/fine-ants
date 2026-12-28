@@ -58,6 +58,15 @@ func chooseCategory(survivor Transaction, others []Transaction) string {
 	return ""
 }
 
+func categoryMetadata(chooseFrom []Transaction, category string) (string, float64) {
+	for _, tx := range chooseFrom {
+		if tx.Category == category {
+			return tx.CategorySource, tx.CategoryConfidence
+		}
+	}
+	return "", 0
+}
+
 func chooseStoreID(survivor Transaction, others []Transaction) string {
 	if survivor.StoreID != "" {
 		return survivor.StoreID
@@ -163,6 +172,7 @@ func MigrateTransactionIDs(ctx context.Context, store datastore.Store, opts Migr
 	for _, key := range keys {
 		survivor, others := pickSurvivor(groups[key])
 		chosen := chooseCategory(survivor, others)
+		chosenSource, chosenConfidence := categoryMetadata(append([]Transaction{survivor}, others...), chosen)
 		chosenStore := chooseStoreID(survivor, others)
 		reportConflicts(opts.OnConflict, key, survivor, chosen, others)
 		res.DuplicateGroups++
@@ -171,9 +181,11 @@ func MigrateTransactionIDs(ctx context.Context, store datastore.Store, opts Migr
 			key.EffectiveDate.Format(time.DateOnly), key.AccountUUID, key.Amount, key.Balance, survivor.Description, len(others))
 
 		if opts.Apply {
-			if chosen != survivor.Category {
+			if chosen != survivor.Category || chosenSource != survivor.CategorySource {
 				survivor.Category = chosen
-				if err := survivor.UpdateCategory(ctx, store, chosen); err != nil {
+				survivor.CategorySource = chosenSource
+				survivor.CategoryConfidence = chosenConfidence
+				if err := survivor.UpdateCategoryMetadata(ctx, store, chosen, chosenSource, chosenConfidence); err != nil {
 					return res, fmt.Errorf("unable to update category for %s: %w", survivor.ID, err)
 				}
 			}
@@ -190,6 +202,8 @@ func MigrateTransactionIDs(ctx context.Context, store datastore.Store, opts Migr
 			}
 		}
 		survivor.Category = chosen
+		survivor.CategorySource = chosenSource
+		survivor.CategoryConfidence = chosenConfidence
 		survivor.StoreID = chosenStore
 		survivors = append(survivors, survivor)
 		delete(groups, key)

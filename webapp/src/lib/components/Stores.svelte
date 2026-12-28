@@ -2,21 +2,28 @@
     import {
         deleteRule,
         deleteStore,
+        categoriseTransaction,
         identifyTransaction,
         updateStore,
         type store,
         type storeData,
         type storeGroup,
+        type transaction,
     } from "../../../types/transaction";
+    import type { category } from "../../../types/category";
     import IdentifyTransaction from "./IdentifyTransaction.svelte";
 
     let {
         data,
         groups,
+        transactions,
+        categories,
         onRefresh,
     }: {
         data: storeData;
         groups: storeGroup[];
+        transactions: transaction[];
+        categories: category[];
         onRefresh: () => void;
     } = $props();
 
@@ -32,6 +39,18 @@
         currency: "AUD",
         style: "currency",
     });
+
+    let autoToCheck = $derived(
+        transactions
+            .filter((t) => t.CategorySource === "auto" && t.Category)
+            .sort((a, b) => a.CategoryConfidence - b.CategoryConfidence)
+            .slice(0, 50),
+    );
+
+    async function setCategory(tx: transaction, cat: string) {
+        await categoriseTransaction(tx, cat);
+        onRefresh();
+    }
 
     function storeName(id: string): string {
         return data.Stores.find((s) => s.ID === id)?.Name ?? "(unknown store)";
@@ -255,3 +274,45 @@
         </div>
     </section>
 </div>
+
+<section>
+    <h2 class="text-lg font-bold">
+        [ AUTO-CLASSIFIED TO CHECK ] ({autoToCheck.length})
+    </h2>
+    <div class="flex flex-col gap-2 mt-2">
+        {#each autoToCheck as tx}
+            <div class="border border-slate-400 p-2 flex flex-wrap gap-2 items-center">
+                <p class="text-slate-500">
+                    {tx.EffectiveDate.toLocaleDateString("en-AU")}
+                </p>
+                <p>{money.format(tx.Amount)}</p>
+                <p class="font-bold">
+                    {data.Stores.find((s) => s.ID === tx.StoreID)?.Name ??
+                        tx.Description}
+                </p>
+                {#if !data.Stores.find((s) => s.ID === tx.StoreID)}
+                    <p class="text-slate-500 text-xs">[{tx.Description}]</p>
+                {/if}
+                <p class="text-slate-500">
+                    {tx.Category} · {Math.round(tx.CategoryConfidence * 100)}%
+                </p>
+                <button
+                    class="border border-slate-500 px-2 cursor-pointer hover:text-slate-500"
+                    onclick={() => setCategory(tx, tx.Category)}
+                >
+                    [ CONFIRM ]
+                </button>
+                <select
+                    class="border border-slate-400 bg-slate-100 p-1"
+                    value=""
+                    onchange={(e) => setCategory(tx, e.currentTarget.value)}
+                >
+                    <option value="">Change to...</option>
+                    {#each categories as c}
+                        <option value={c.name}>{c.name}</option>
+                    {/each}
+                </select>
+            </div>
+        {/each}
+    </div>
+</section>

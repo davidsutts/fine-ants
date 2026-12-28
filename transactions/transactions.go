@@ -23,15 +23,17 @@ import (
 const TypeTransaction = "Transaction"
 
 type Transaction struct {
-	ID            string
-	AccountUUID   string
-	EffectiveDate time.Time
-	EnteredDate   time.Time
-	Description   string
-	Amount        float64
-	Balance       float64
-	Category      string
-	StoreID       string
+	ID                 string
+	AccountUUID        string
+	EffectiveDate      time.Time
+	EnteredDate        time.Time
+	Description        string
+	Amount             float64
+	Balance            float64
+	Category           string
+	StoreID            string
+	CategorySource     string
+	CategoryConfidence float64
 }
 
 const CatUncategorised string = "uncategorised"
@@ -174,11 +176,14 @@ func (t *Transaction) Create(ctx context.Context, store datastore.Store) error {
 	return store.Create(ctx, key, t)
 }
 
+var classifyURL = "http://localhost:5050/classify"
+
 func (t *Transaction) TryClassify() error {
 	type reqFormat struct {
 		Description string  `json:"description"`
 		Amount      float64 `json:"amount"`
 		Label       string  `json:"label"`
+		Confidence  float64 `json:"confidence"`
 		Error       string  `json:"error"`
 	}
 
@@ -189,7 +194,7 @@ func (t *Transaction) TryClassify() error {
 	}
 	buf := bytes.NewBuffer(data)
 
-	req, err := http.NewRequest(http.MethodPost, "http://localhost:5050/classify", buf)
+	req, err := http.NewRequest(http.MethodPost, classifyURL, buf)
 	if err != nil {
 		return fmt.Errorf("unable to create new classify request: %w", err)
 	}
@@ -221,8 +226,27 @@ func (t *Transaction) TryClassify() error {
 
 	if payload.Label != "" {
 		t.Category = payload.Label
+		t.CategorySource = "auto"
+		t.CategoryConfidence = payload.Confidence
 	}
 	return nil
+}
+
+func (t *Transaction) UpdateCategoryMetadata(ctx context.Context, store datastore.Store, category, source string, confidence float64) error {
+	id := t.ID
+	if id == "" {
+		id = t.NaturalKey().Hash()
+	}
+	dst := &Transaction{}
+	return store.Update(ctx, store.NameKey(TypeTransaction, id), func(e datastore.Entity) {
+		_t, ok := e.(*Transaction)
+		if !ok {
+			return
+		}
+		_t.Category = category
+		_t.CategorySource = source
+		_t.CategoryConfidence = confidence
+	}, dst)
 }
 
 func (t *Transaction) UpdateStoreID(ctx context.Context, store datastore.Store, storeID string) error {
@@ -257,6 +281,8 @@ func (t *Transaction) UpdateCategory(ctx context.Context, store datastore.Store,
 			return
 		}
 		_t.Category = category
+		_t.CategorySource = "manual"
+		_t.CategoryConfidence = 0
 	}, dst)
 }
 

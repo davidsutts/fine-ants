@@ -26,6 +26,7 @@
                 {tx}
                 {categories}
                 {stores}
+                {transactions}
                 {onRefresh}
                 acct={accountArray.find((a) => a.UUID === tx.AccountUUID)?.Name ??
                     ""}
