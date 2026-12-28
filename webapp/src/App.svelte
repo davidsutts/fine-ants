@@ -1,8 +1,9 @@
 <script lang="ts">
     import {
-        categoriseTransaction,
+        getAllStores,
         getAllTransactions,
         parseTransactions,
+        type store,
         type transaction,
     } from "../types/transaction";
 
@@ -31,6 +32,7 @@
     const modes = [modeList, modeSort, modeStats];
 
     let accounts: account[] = $state([]);
+    let stores: store[] = $state([]);
     let showSettings: boolean = $state(false);
     let showAccounts: boolean = $state(false);
     let accountSelected: boolean = $state(false);
@@ -81,6 +83,13 @@
         }
     }
 
+    async function refresh() {
+        transactions = await getAllTransactions();
+        accounts = await getAllAccounts();
+        stores = (await getAllStores()).Stores;
+        getNewSortIndex();
+    }
+
     async function handleFileUpload(e: Event) {
         const input = e.target as HTMLInputElement;
 
@@ -111,35 +120,43 @@
         data.append("account", selectedUUID);
 
         await parseTransactions(data);
-        transactions = await getAllTransactions();
-        getNewSortIndex();
+        await refresh();
     }
 
-    onMount(async () => {
-        transactions = await getAllTransactions();
-        accounts = await getAllAccounts();
-        getNewSortIndex();
-    });
+    onMount(refresh);
 </script>
 
 {#snippet element()}
     {#if modes[pageMode] == modeList}
         {@render table()}
     {:else if modes[pageMode] == modeSort}
-        <SortTransaction
-            acct={accounts.find(
-                (a) => a.UUID === transactions[sortIndex].AccountUUID,
-            )!.Name}
-            tx={transactions[sortIndex]}
-            {categories}
-        ></SortTransaction>
+        {#if transactions[sortIndex]}
+            <SortTransaction
+                acct={accounts.find(
+                    (a) => a.UUID === transactions[sortIndex].AccountUUID,
+                )?.Name ?? ""}
+                tx={transactions[sortIndex]}
+                {categories}
+                {stores}
+                onRefresh={refresh}
+                onChange={refresh}
+            ></SortTransaction>
+        {:else}
+            <div class="mx-auto p-5">No transactions to sort.</div>
+        {/if}
     {:else if modes[pageMode] == modeStats}
         {@render stats()}
     {/if}
 {/snippet}
 
 {#snippet table()}
-    <Table bind:accountArray={accounts} bind:transactions {categories}></Table>
+    <Table
+        bind:accountArray={accounts}
+        bind:transactions
+        {categories}
+        {stores}
+        onRefresh={refresh}
+    ></Table>
 {/snippet}
 
 {#snippet stats()}

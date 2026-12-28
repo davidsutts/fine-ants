@@ -1,16 +1,19 @@
 <script lang="ts">
     import type { account } from "../../../types/account";
     import type { category } from "../../../types/category";
+    import type { store, transaction } from "../../../types/transaction";
     import {
         categoriseTransaction,
-        type transaction,
     } from "../../../types/transaction";
+    import IdentifyTransaction from "./IdentifyTransaction.svelte";
 
     let {
         tx,
         onChange,
         acct = $bindable(),
         categories = $bindable(),
+        stores,
+        onRefresh,
         iterate = true,
         showDetails = true,
     }: {
@@ -18,6 +21,8 @@
         onChange: Function;
         acct: string;
         categories: category[];
+        stores: store[];
+        onRefresh: () => void;
         iterate?: boolean;
         showDetails?: boolean;
     } = $props();
@@ -26,6 +31,12 @@
         currency: "AUD",
         style: "currency",
     });
+
+    let showIdentify = $state(false);
+
+    let storeName = $derived(
+        stores.find((s) => s.ID === tx.StoreID)?.Name ?? "",
+    );
 
     async function onCategorise(c: category) {
         let txs = await categoriseTransaction(tx, c.name);
@@ -62,7 +73,28 @@
                     <p class="text-5xl">
                         {money.format(tx.Amount)}
                     </p>
+                    <p class="text-xl font-bold">
+                        {storeName || "[ Unknown store ]"}
+                    </p>
                     <p>[ {tx.Description} ]</p>
+                    {#if !storeName}
+                        <button
+                            class="border border-slate-500 px-2 cursor-pointer hover:text-slate-500"
+                            onclick={() => (showIdentify = !showIdentify)}
+                        >
+                            [ IDENTIFY STORE ]
+                        </button>
+                        {#if showIdentify}
+                            <IdentifyTransaction
+                                {tx}
+                                {stores}
+                                onDone={() => {
+                                    showIdentify = false;
+                                    onRefresh();
+                                }}
+                            />
+                        {/if}
+                    {/if}
                 </div>
             {/if}
             <div class="w-full border border-dashed my-5"></div>

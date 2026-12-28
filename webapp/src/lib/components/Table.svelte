@@ -1,14 +1,21 @@
 <script lang="ts">
+    import type { account } from "../../../types/account";
+    import type { category } from "../../../types/category";
+    import type { store, transaction } from "../../../types/transaction";
     import TransactionRow from "./TransactionRow.svelte";
 
     let {
         accountArray = $bindable(),
         transactions = $bindable(),
         categories,
+        stores,
+        onRefresh,
     }: {
         accountArray: account[];
         transactions: transaction[];
         categories: category[];
+        stores: store[];
+        onRefresh: () => void;
     } = $props();
 </script>
 
@@ -18,9 +25,10 @@
             <TransactionRow
                 {tx}
                 {categories}
-                acct={accountArray.find(
-                    (a) => a.UUID === transactions[sortIndex].AccountUUID,
-                )!.Name}
+                {stores}
+                {onRefresh}
+                acct={accountArray.find((a) => a.UUID === tx.AccountUUID)?.Name ??
+                    ""}
             ></TransactionRow>
         {/each}
     </div>

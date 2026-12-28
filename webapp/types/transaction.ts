@@ -9,6 +9,7 @@ export type transaction = {
   Amount: number;
   Balance: number;
   Category: string;
+  StoreID: string;
 };
 
 const routeParseTransactions = "/api/transaction/parse";
@@ -28,6 +29,7 @@ export function getAllTransactions(): Promise<transaction[]> {
           Description: tx.Description,
           Category: tx.Category,
           Balance: tx.Balance,
+          StoreID: tx.StoreID ?? "",
         };
       });
     },
@@ -58,9 +60,111 @@ export async function categoriseTransaction(
         Description: tx.Description,
         Category: tx.Category,
         Balance: tx.Balance,
+        StoreID: tx.StoreID ?? "",
       }
     })
   });
 }
 
 // export async function deleteTransaction(id: string): Promise<boolean> {}
+
+export type store = {
+  ID: string;
+  Name: string;
+  DefaultCategory: string;
+};
+
+export type storeRule = {
+  ID: string;
+  StoreID: string;
+  DescriptorKey: string;
+  Exact: boolean;
+  CardLast4: string;
+  AccountUUID: string;
+};
+
+export type storeData = {
+  Stores: store[];
+  Rules: storeRule[];
+};
+
+export type storeSuggestion = {
+  StoreID: string;
+  StoreName: string;
+  Score: number;
+  Reason: string;
+  Confidence: number;
+};
+
+export type identifyRequest = {
+  transactionID: string;
+  storeID?: string;
+  newStoreName?: string;
+  defaultCategory?: string;
+  createRule?: boolean;
+  applyToMatching?: boolean;
+  descriptorKey?: string;
+  exact?: boolean;
+  cardLast4?: string;
+  accountUUID?: string;
+};
+
+const routeGetAllStores = "/api/store/get-all";
+const routeCreateStore = "/api/store/create";
+const routeUpdateStore = "/api/store/update";
+const routeDeleteStore = "/api/store/delete";
+const routeCreateRule = "/api/store/rule/create";
+const routeDeleteRule = "/api/store/rule/delete";
+const routeSuggestStore = "/api/store/suggest";
+const routeIdentifyTransaction = "/api/transaction/identify";
+
+export function getAllStores(): Promise<storeData> {
+  return apiRequest<storeData>(routeGetAllStores, method.GET);
+}
+
+export function createStore(
+  name: string,
+  defaultCategory = "",
+): Promise<store> {
+  return apiRequest<store>(
+    routeCreateStore,
+    method.POST,
+    JSON.stringify({ name, defaultCategory }),
+  );
+}
+
+export function updateStore(s: store): Promise<store> {
+  return apiRequest<store>(routeUpdateStore, method.POST, JSON.stringify(s));
+}
+
+export function deleteStore(id: string) {
+  return apiRequest<null>(`${routeDeleteStore}/${id}`, method.POST);
+}
+
+export function createRule(r: Omit<storeRule, "ID">): Promise<storeRule> {
+  return apiRequest<storeRule>(
+    routeCreateRule,
+    method.POST,
+    JSON.stringify(r),
+  );
+}
+
+export function deleteRule(id: string) {
+  return apiRequest<null>(`${routeDeleteRule}/${id}`, method.POST);
+}
+
+export function suggestStore(tx: transaction): Promise<storeSuggestion[]> {
+  return apiRequest<storeSuggestion[]>(
+    routeSuggestStore,
+    method.POST,
+    JSON.stringify(tx),
+  );
+}
+
+export function identifyTransaction(req: identifyRequest): Promise<{
+  updated: transaction[];
+  store: string;
+  rule: storeRule;
+}> {
+  return apiRequest(routeIdentifyTransaction, method.POST, JSON.stringify(req));
+}

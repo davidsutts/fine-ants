@@ -1,25 +1,35 @@
 <script lang="ts">
     import type { category } from "../../../types/category";
-    import type { transaction } from "../../../types/transaction";
+    import type { store, transaction } from "../../../types/transaction";
+    import IdentifyTransaction from "./IdentifyTransaction.svelte";
     import SortTransaction from "./SortTransaction.svelte";
 
     let {
         tx = $bindable(),
         acct,
         categories = $bindable(),
+        stores,
+        onRefresh,
     }: {
         tx: transaction;
         acct: string;
         categories: category[];
+        stores: store[];
+        onRefresh: () => void;
     } = $props();
 
     let showSort = $state(false);
+    let showIdentify = $state(false);
     let focused = $state(false);
 
     const money = Intl.NumberFormat("en-AU", {
         currency: "AUD",
         style: "currency",
     });
+
+    let storeName = $derived(
+        stores.find((s) => s.ID === tx.StoreID)?.Name ?? "",
+    );
 
     function focus() {
         focused = true;
@@ -37,14 +47,25 @@
         class="grid grid-cols-6 shrink mx-auto gap-5"
         onmouseover={focus}
         onmouseleave={unfocus}
+        role="row"
     >
         <p class="col-span-1">
             {tx.EnteredDate.toLocaleDateString("en-AU")}
         </p>
         <p class="col-span-1 font-bold text-lg text-right pr-5"></p>
         <div class="col-span-3 flex flex-col">
-            <div class="flex gap-2">
-                <p>{tx.Description}</p>
+            <div class="flex gap-2 items-center">
+                <p class="font-bold">{storeName || tx.Description}</p>
+                {#if storeName}
+                    <p class="text-slate-500 text-xs">[{tx.Description}]</p>
+                {:else}
+                    <button
+                        class="text-slate-500 hover:text-slate-800 cursor-pointer text-xs"
+                        onclick={() => (showIdentify = !showIdentify)}
+                    >
+                        [ identify ]
+                    </button>
+                {/if}
                 {#if focused}
                     <button
                         class="cursor-pointer"
@@ -69,14 +90,24 @@
             </div>
         </div>
     </div>
+    {#if showIdentify}
+        <div class="col-span-6">
+            <IdentifyTransaction {tx} {stores} onDone={() => {
+                showIdentify = false;
+                onRefresh();
+            }} />
+        </div>
+    {/if}
     {#if showSort}
         <SortTransaction
             onChange={() => {
-                console.log("hello");
                 showSort = false;
+                onRefresh();
             }}
             {tx}
             {categories}
+            {stores}
+            {onRefresh}
             {acct}
             iterate={false}
             showDetails={false}
