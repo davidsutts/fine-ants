@@ -2,8 +2,10 @@
     import {
         getAllStores,
         getAllTransactions,
+        getStoreGroups,
         parseTransactions,
-        type store,
+        type storeData,
+        type storeGroup,
         type transaction,
     } from "../types/transaction";
 
@@ -17,6 +19,7 @@
     import Settings from "./lib/components/Settings.svelte";
     import AccountSelect from "./lib/components/AccountSelect.svelte";
     import Stats from "./lib/components/Stats.svelte";
+    import Stores from "./lib/components/Stores.svelte";
     import Table from "./lib/components/Table.svelte";
     import SortTransaction from "./lib/components/SortTransaction.svelte";
     import type { category } from "../types/category";
@@ -28,11 +31,13 @@
     const modeList = "LIST";
     const modeSort = "SORT";
     const modeStats = "STATS";
+    const modeStores = "STORES";
     let pageMode: number = $state(0);
-    const modes = [modeList, modeSort, modeStats];
+    const modes = [modeList, modeSort, modeStats, modeStores];
 
     let accounts: account[] = $state([]);
-    let stores: store[] = $state([]);
+    let storeInfo = $state<storeData>({ Stores: [], Rules: [] });
+    let groups = $state<storeGroup[]>([]);
     let showSettings: boolean = $state(false);
     let showAccounts: boolean = $state(false);
     let accountSelected: boolean = $state(false);
@@ -86,7 +91,8 @@
     async function refresh() {
         transactions = await getAllTransactions();
         accounts = await getAllAccounts();
-        stores = (await getAllStores()).Stores;
+        storeInfo = await getAllStores();
+        groups = await getStoreGroups();
         getNewSortIndex();
     }
 
@@ -137,7 +143,7 @@
                 )?.Name ?? ""}
                 tx={transactions[sortIndex]}
                 {categories}
-                {stores}
+                stores={storeInfo.Stores}
                 onRefresh={refresh}
                 onChange={refresh}
             ></SortTransaction>
@@ -146,6 +152,8 @@
         {/if}
     {:else if modes[pageMode] == modeStats}
         {@render stats()}
+    {:else if modes[pageMode] == modeStores}
+        <Stores data={storeInfo} {groups} onRefresh={refresh}></Stores>
     {/if}
 {/snippet}
 
@@ -154,7 +162,7 @@
         bind:accountArray={accounts}
         bind:transactions
         {categories}
-        {stores}
+        stores={storeInfo.Stores}
         onRefresh={refresh}
     ></Table>
 {/snippet}

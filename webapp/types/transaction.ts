@@ -168,3 +168,20 @@ export function identifyTransaction(req: identifyRequest): Promise<{
 }> {
   return apiRequest(routeIdentifyTransaction, method.POST, JSON.stringify(req));
 }
+
+export type storeGroup = {
+  DescriptorKey: string;
+  CardLast4: string;
+  AccountUUID: string;
+  Channel: string;
+  Generic: boolean;
+  Count: number;
+  Total: number;
+  Samples: transaction[];
+};
+
+const routeStoreGroups = "/api/store/groups";
+
+export function getStoreGroups(): Promise<storeGroup[]> {
+  return apiRequest<storeGroup[]>(routeStoreGroups, method.GET);
+}

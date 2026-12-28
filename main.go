@@ -33,6 +33,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -71,6 +72,7 @@ func (svc *service) registerEndpoints(app *fiber.App) {
 
 	api.Group("/store").
 		Get("/get-all", svc.getAllStoresHandler).
+		Get("/groups", svc.getStoreGroupsHandler).
 		Post("/create", svc.createStoreHandler).
 		Post("/update", svc.updateStoreHandler).
 		Post("/delete/:id", svc.deleteStoreHandler).
@@ -555,4 +557,70 @@ func (svc *service) suggestStoreHandler(c *fiber.Ctx) error {
 		}
 	}
 	return c.JSON(stores.Suggest(tx.Description, tx.AccountUUID, rules, byID, prior))
+}
+
+type storeGroup struct {
+	DescriptorKey string                     `json:"DescriptorKey"`
+	CardLast4     string                     `json:"CardLast4"`
+	AccountUUID   string                     `json:"AccountUUID"`
+	Channel       string                     `json:"Channel"`
+	Generic       bool                       `json:"Generic"`
+	Count         int                        `json:"Count"`
+	Total         float64                    `json:"Total"`
+	Samples       []transactions.Transaction `json:"Samples"`
+}
+
+type storeGroupKey struct {
+	descriptorKey string
+	cardLast4     string
+	accountUUID   string
+	channel       string
+	generic       bool
+}
+
+func (svc *service) getStoreGroupsHandler(c *fiber.Ctx) error {
+	all, err := transactions.GetAll(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	rules, err := stores.GetAllRules(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	grouped := map[storeGroupKey]*storeGroup{}
+	for _, tx := range all {
+		if tx.StoreID != "" || stores.ResolveStoreID(tx.Description, tx.AccountUUID, rules) != "" {
+			continue
+		}
+		key, card, channel, generic := stores.NormaliseDescriptor(tx.Description)
+		gk := storeGroupKey{key, card, tx.AccountUUID, channel, generic}
+		g, ok := grouped[gk]
+		if !ok {
+			g = &storeGroup{
+				DescriptorKey: key,
+				CardLast4:     card,
+				AccountUUID:   tx.AccountUUID,
+				Channel:       channel,
+				Generic:       generic,
+				Samples:       []transactions.Transaction{},
+			}
+			grouped[gk] = g
+		}
+		g.Count++
+		g.Total += tx.Amount
+		if len(g.Samples) < 5 {
+			g.Samples = append(g.Samples, tx)
+		}
+	}
+	out := make([]storeGroup, 0, len(grouped))
+	for _, g := range grouped {
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].DescriptorKey < out[j].DescriptorKey
+	})
+	return c.JSON(out)
 }
