@@ -60,19 +60,21 @@
     }
 </script>
 
-<div class="border border-slate-400 p-3 mt-2 flex flex-col gap-2 w-full text-sm">
-    <p class="font-bold">[ IDENTIFY STORE ]</p>
-    <p class="text-slate-500">Raw: {tx.Description}</p>
+<div class="border border-slate-400 p-3 mt-2 flex flex-col gap-3 w-full text-sm">
+    <div>
+        <p class="font-bold">[ IDENTIFY STORE ]</p>
+        <p class="text-slate-500">Raw: {tx.Description}</p>
+    </div>
     {#if suggestions.length > 0}
         <div class="flex flex-col gap-1">
-            <p class="text-slate-500">Suggestions:</p>
+            <p class="text-slate-500">[ SUGGESTIONS ]</p>
             {#each suggestions as s}
                 <button
-                    class="text-left hover:text-slate-500 cursor-pointer"
+                    class="text-left cursor-pointer hover:text-slate-500 disabled:opacity-50 disabled:cursor-default"
                     onclick={() => save(s.StoreID)}
                     disabled={saving}
                 >
-                    {s.StoreName} — {s.Reason}
+                    [ {s.StoreName} — {s.Reason} ]
                 </button>
             {/each}
         </div>
@@ -88,7 +90,7 @@
             {/each}
         </select>
         <button
-            class="border border-slate-500 px-2 cursor-pointer hover:text-slate-500"
+            class="border border-slate-500 px-2 cursor-pointer hover:text-slate-500 disabled:opacity-50 disabled:cursor-default"
             onclick={() => save(selectedStoreID)}
             disabled={!selectedStoreID || saving}
         >
@@ -102,7 +104,7 @@
             bind:value={newStoreName}
         />
         <button
-            class="border border-slate-500 px-2 cursor-pointer hover:text-slate-500"
+            class="border border-slate-500 px-2 cursor-pointer hover:text-slate-500 disabled:opacity-50 disabled:cursor-default"
             onclick={() => save(undefined, newStoreName)}
             disabled={!newStoreName.trim() || saving}
         >
@@ -110,18 +112,36 @@
         </button>
     </div>
     <div class="flex flex-wrap gap-3">
-        <label class="cursor-pointer">
-            <input type="checkbox" bind:checked={createRule} /> Reuse for matching
-            descriptors
+        <label class="cursor-pointer hover:text-slate-500">
+            <input
+                type="checkbox"
+                class="peer hidden"
+                bind:checked={createRule}
+            />
+            <span>[</span><span class="invisible peer-checked:visible"
+                >x</span
+            ><span>]</span>
+            Reuse for matching descriptors
         </label>
         {#if createRule}
-            <label class="cursor-pointer">
-                <input type="checkbox" bind:checked={exact} /> Exact key
+            <label class="cursor-pointer hover:text-slate-500">
+                <input type="checkbox" class="peer hidden" bind:checked={exact} />
+                <span>[</span><span class="invisible peer-checked:visible"
+                    >x</span
+                ><span>]</span>
+                Exact key
             </label>
         {/if}
-        <label class="cursor-pointer">
-            <input type="checkbox" bind:checked={applyToMatching} /> Apply to
-            unassigned matches
+        <label class="cursor-pointer hover:text-slate-500">
+            <input
+                type="checkbox"
+                class="peer hidden"
+                bind:checked={applyToMatching}
+            />
+            <span>[</span><span class="invisible peer-checked:visible"
+                >x</span
+            ><span>]</span>
+            Apply to unassigned matches
         </label>
     </div>
     {#if error}

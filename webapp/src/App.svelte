@@ -76,7 +76,7 @@
     function getNewSortIndex() {
         for (let i = 0; i < transactions.length; i++) {
             console.log(transactions[i].Category);
-            if (transactions[i].Category == "") {
+            if (!transactions[i].Hidden && transactions[i].Category == "") {
                 sortIndex = i;
                 return;
             }

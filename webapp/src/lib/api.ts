@@ -16,11 +16,13 @@ export function apiRequest<T>(
   })
     .then(async (resp) => {
       if (!resp.ok) {
-        throw new Error(await resp.json());
+        const body = await resp.text();
+        throw new Error(`API ${resp.status}: ${body || resp.statusText}`);
       }
       return resp.json();
     })
     .catch((err) => {
       console.error("API Error:", err);
+      throw err;
     });
 }

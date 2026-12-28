@@ -58,12 +58,19 @@
               : "",
     );
 
+    let error = $state("");
+
     async function onCategorise(c: category) {
-        let txs = await categoriseTransaction(tx, c.name);
-        if (iterate) {
-            tx = txs[1];
+        error = "";
+        try {
+            let txs = await categoriseTransaction(tx, c.name);
+            if (iterate && txs[1]) {
+                tx = txs[1];
+            }
+            onChange();
+        } catch (e) {
+            error = String(e);
         }
-        onChange();
     }
 </script>
 
@@ -123,6 +130,9 @@
                         {/if}
                     {/if}
                 </div>
+            {/if}
+            {#if error}
+                <p class="text-red-600">{error}</p>
             {/if}
             <div class="w-full border border-dashed my-5"></div>
             <div class="grid grid-cols-5 gap-5">

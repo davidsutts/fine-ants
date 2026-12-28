@@ -1,6 +1,10 @@
 <script lang="ts">
     import type { category } from "../../../types/category";
-    import type { store, transaction } from "../../../types/transaction";
+    import {
+        hideTransaction,
+        type store,
+        type transaction,
+    } from "../../../types/transaction";
     import IdentifyTransaction from "./IdentifyTransaction.svelte";
     import SortTransaction from "./SortTransaction.svelte";
 
@@ -23,6 +27,8 @@
     let showSort = $state(false);
     let showIdentify = $state(false);
     let focused = $state(false);
+    let hiding = $state(false);
+    let error = $state("");
 
     const money = Intl.NumberFormat("en-AU", {
         currency: "AUD",
@@ -41,12 +47,25 @@
         focused = false;
     }
 
-    function deleteTransaction(id: string) {}
+    async function toggleHidden() {
+        error = "";
+        hiding = true;
+        try {
+            const updated = await hideTransaction(tx.ID, !tx.Hidden);
+            tx.Hidden = updated.Hidden;
+            onRefresh();
+        } catch (e) {
+            error = String(e);
+        } finally {
+            hiding = false;
+        }
+    }
 </script>
 
 <main>
     <div
         class="grid grid-cols-6 shrink mx-auto gap-5"
+        class:opacity-50={tx.Hidden}
         onmouseover={focus}
         onmouseleave={unfocus}
         role="row"
@@ -55,25 +74,42 @@
             {tx.EnteredDate.toLocaleDateString("en-AU")}
         </p>
         <p class="col-span-1 font-bold text-lg text-right pr-5"></p>
-        <div class="col-span-3 flex flex-col">
-            <div class="flex gap-2 items-center">
-                <p class="font-bold">{storeName || tx.Description}</p>
+        <div class="col-span-3 flex flex-col min-w-0">
+            <div class="flex gap-2 items-center min-w-0">
+                <p
+                    class="font-bold truncate min-w-0"
+                    title={storeName || tx.Description}
+                >
+                    {storeName || tx.Description}
+                </p>
                 {#if storeName}
-                    <p class="text-slate-500 text-xs">[{tx.Description}]</p>
+                    <p
+                        class="text-slate-500 text-xs truncate min-w-0"
+                        title={tx.Description}
+                    >
+                        [{tx.Description}]
+                    </p>
                 {:else}
                     <button
-                        class="text-slate-500 hover:text-slate-800 cursor-pointer text-xs"
+                        class="text-slate-500 hover:text-slate-800 cursor-pointer text-xs shrink-0 whitespace-nowrap"
                         onclick={() => (showIdentify = !showIdentify)}
                     >
                         [ identify ]
                     </button>
                 {/if}
-                {#if focused}
-                    <button
-                        class="cursor-pointer"
-                        onclick={() => deleteTransaction(tx.ID)}>🗑️</button
-                    >
+                {#if tx.Hidden}
+                    <p class="text-slate-500 text-xs shrink-0 whitespace-nowrap">
+                        [ hidden ]
+                    </p>
                 {/if}
+                <button
+                    class="text-slate-500 hover:text-slate-800 cursor-pointer text-xs shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-default"
+                    class:invisible={!focused && !tx.Hidden}
+                    onclick={toggleHidden}
+                    disabled={hiding}
+                >
+                    [ {tx.Hidden ? "unhide" : "hide"} ]
+                </button>
             </div>
             <button
                 class="text-slate-500 hover:text-slate-800 cursor-pointer w-fit"
@@ -92,6 +128,9 @@
             </div>
         </div>
     </div>
+    {#if error}
+        <p class="text-red-600 text-sm">{error}</p>
+    {/if}
     {#if showIdentify}
         <div class="col-span-6">
             <IdentifyTransaction {tx} {stores} onDone={() => {

@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -34,6 +33,7 @@ type Transaction struct {
 	StoreID            string
 	CategorySource     string
 	CategoryConfidence float64
+	Hidden             bool
 }
 
 const CatUncategorised string = "uncategorised"
@@ -268,14 +268,38 @@ func (t *Transaction) UpdateStoreID(ctx context.Context, store datastore.Store, 
 	return err
 }
 
+func (t *Transaction) UpdateHidden(ctx context.Context, store datastore.Store, hidden bool) error {
+	id := t.ID
+	if id == "" {
+		id = t.NaturalKey().Hash()
+	}
+	dst := &Transaction{}
+	err := store.Update(ctx, store.NameKey(TypeTransaction, id), func(e datastore.Entity) {
+		_t, ok := e.(*Transaction)
+		if !ok {
+			return
+		}
+		_t.Hidden = hidden
+	}, dst)
+	if err == nil {
+		t.Hidden = hidden
+	}
+	return err
+}
+
 func (t *Transaction) UpdateCategory(ctx context.Context, store datastore.Store, category string) error {
+	_, err := t.UpdateCategoryWithResult(ctx, store, category)
+	return err
+}
+
+func (t *Transaction) UpdateCategoryWithResult(ctx context.Context, store datastore.Store, category string) (*Transaction, error) {
 	id := t.ID
 	if id == "" {
 		id = t.NaturalKey().Hash()
 	}
 
 	dst := &Transaction{}
-	return store.Update(ctx, store.NameKey(TypeTransaction, id), func(e datastore.Entity) {
+	err := store.Update(ctx, store.NameKey(TypeTransaction, id), func(e datastore.Entity) {
 		_t, ok := e.(*Transaction)
 		if !ok {
 			return
@@ -284,6 +308,10 @@ func (t *Transaction) UpdateCategory(ctx context.Context, store datastore.Store,
 		_t.CategorySource = "manual"
 		_t.CategoryConfidence = 0
 	}, dst)
+	if err != nil {
+		return nil, err
+	}
+	return dst, nil
 }
 
 func (t *Transaction) GetNextUncategorised(ctx context.Context, store datastore.Store) (*Transaction, error) {
@@ -297,6 +325,9 @@ func (t *Transaction) GetNextUncategorised(ctx context.Context, store datastore.
 		return int(a.EffectiveDate.Sub(b.EffectiveDate).Milliseconds())
 	})
 	for _, tx := range txs {
+		if tx.Hidden {
+			continue
+		}
 		if found == true && tx.Category == "" {
 			return &tx, nil
 		}
@@ -305,7 +336,7 @@ func (t *Transaction) GetNextUncategorised(ctx context.Context, store datastore.
 		}
 	}
 
-	return nil, errors.New("could not find next uncategorised transaction")
+	return nil, nil
 }
 
 func GetAll(ctx context.Context, store datastore.Store) ([]Transaction, error) {

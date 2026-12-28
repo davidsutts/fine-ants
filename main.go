@@ -65,6 +65,7 @@ func (svc *service) registerEndpoints(app *fiber.App) {
 	api.Group("/transaction").
 		Post("/parse", svc.parseTransactionsHandler).
 		Post("/identify", svc.identifyTransactionHandler).
+		Post("/hide", svc.hideTransactionHandler).
 		Post("/categorise", svc.categoriseTransactionHandler).
 		Get("/get-all", svc.getAllTransactionsHandler).
 		Get("/download", svc.downloadTransactionsHandler)
@@ -262,27 +263,60 @@ func (svc *service) categoriseTransactionHandler(c *fiber.Ctx) error {
 	}
 
 	ctx := c.UserContext()
-	err = tx.UpdateCategory(ctx, svc.store, tx.Category)
+	updated, err := tx.UpdateCategoryWithResult(ctx, svc.store, tx.Category)
 	if err != nil {
 		return fmt.Errorf("unable to update transaction category: %v", err)
 	}
 
-	next, err := tx.GetNextUncategorised(ctx, svc.store)
+	next, err := updated.GetNextUncategorised(ctx, svc.store)
 	if err != nil {
 		return fmt.Errorf("unable to get next transaction: %v", err)
 	}
 
-	tx.CategorySource = "manual"
-	tx.CategoryConfidence = 0
+	log.Infof("Categorised transaction: %+v", updated)
 
-	log.Infof("Categorised transaction: %+v", tx)
-
-	return c.JSON([]transactions.Transaction{tx, *next})
+	out := []transactions.Transaction{*updated}
+	if next != nil {
+		out = append(out, *next)
+	}
+	return c.JSON(out)
 }
 
 // func (svc *service) deleteTransactionHandler(c *fiber.Ctx) error {
 // 	id := c.quer
 // }
+
+func (svc *service) hideTransactionHandler(c *fiber.Ctx) error {
+	var req struct {
+		ID     string `json:"ID"`
+		Hidden bool   `json:"hidden"`
+	}
+	if err := json.Unmarshal(c.Body(), &req); err != nil {
+		return err
+	}
+	if req.ID == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "transaction ID is required"})
+	}
+
+	all, err := transactions.GetAll(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	var target *transactions.Transaction
+	for i := range all {
+		if all[i].ID == req.ID {
+			target = &all[i]
+			break
+		}
+	}
+	if target == nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "transaction not found"})
+	}
+	if err := target.UpdateHidden(c.Context(), svc.store, req.Hidden); err != nil {
+		return err
+	}
+	return c.JSON(target)
+}
 
 func (svc *service) downloadTransactionsHandler(c *fiber.Ctx) error {
 	txs, err := transactions.GetAll(c.Context(), svc.store)
@@ -495,15 +529,13 @@ func (svc *service) identifyTransactionHandler(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "unknown store ID"})
 	}
 
+	key := req.DescriptorKey
+	if key == "" {
+		key, _, _, _ = stores.NormaliseDescriptor(target.Description)
+	}
+
 	var rule stores.Rule
-	if req.CreateRule {
-		key := req.DescriptorKey
-		if key == "" {
-			key, _, _, _ = stores.NormaliseDescriptor(target.Description)
-		}
-		if key == "" {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "descriptor key is required to create a rule"})
-		}
+	if req.CreateRule && key != "" {
 		rule, err = stores.CreateRule(c.Context(), svc.store, stores.Rule{
 			StoreID:       storeID,
 			DescriptorKey: key,
@@ -517,7 +549,7 @@ func (svc *service) identifyTransactionHandler(c *fiber.Ctx) error {
 	}
 
 	affected := []transactions.Transaction{*target}
-	if rule.ID != "" || req.ApplyToMatching {
+	if key != "" && (rule.ID != "" || req.ApplyToMatching) {
 		for i := range all {
 			if all[i].ID == id || all[i].StoreID != "" {
 				continue
@@ -536,8 +568,8 @@ func (svc *service) identifyTransactionHandler(c *fiber.Ctx) error {
 		}
 	}
 
-	for _, tx := range affected {
-		if err := tx.UpdateStoreID(c.Context(), svc.store, storeID); err != nil {
+	for i := range affected {
+		if err := affected[i].UpdateStoreID(c.Context(), svc.store, storeID); err != nil {
 			return err
 		}
 	}
@@ -604,7 +636,7 @@ func (svc *service) getStoreGroupsHandler(c *fiber.Ctx) error {
 	}
 	grouped := map[storeGroupKey]*storeGroup{}
 	for _, tx := range all {
-		if tx.StoreID != "" || stores.ResolveStoreID(tx.Description, tx.AccountUUID, rules) != "" {
+		if tx.Hidden || tx.StoreID != "" || stores.ResolveStoreID(tx.Description, tx.AccountUUID, rules) != "" {
 			continue
 		}
 		key, card, channel, generic := stores.NormaliseDescriptor(tx.Description)

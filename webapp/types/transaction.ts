@@ -12,31 +12,33 @@ export type transaction = {
   StoreID: string;
   CategorySource: string;
   CategoryConfidence: number;
+  Hidden: boolean;
 };
 
 const routeParseTransactions = "/api/transaction/parse";
 const routeCategoriseTransactions = "/api/transaction/categorise";
 const routeGetAllTransactions = "/api/transaction/get-all";
 
+function mapTransaction(tx: transaction): transaction {
+  return {
+    ID: tx.ID,
+    AccountUUID: tx.AccountUUID,
+    EffectiveDate: new Date(tx.EffectiveDate),
+    EnteredDate: new Date(tx.EnteredDate),
+    Amount: tx.Amount,
+    Description: tx.Description,
+    Category: tx.Category,
+    Balance: tx.Balance,
+    StoreID: tx.StoreID ?? "",
+    CategorySource: tx.CategorySource ?? "",
+    CategoryConfidence: tx.CategoryConfidence ?? 0,
+    Hidden: tx.Hidden ?? false,
+  };
+}
+
 export function getAllTransactions(): Promise<transaction[]> {
   return apiRequest<transaction[]>(routeGetAllTransactions, method.GET).then(
-    (txs: transaction[]) => {
-      return txs.map((tx: transaction) => {
-        return {
-          ID: tx.ID,
-          AccountUUID: tx.AccountUUID,
-          EffectiveDate: new Date(tx.EffectiveDate),
-          EnteredDate: new Date(tx.EnteredDate),
-          Amount: tx.Amount,
-          Description: tx.Description,
-          Category: tx.Category,
-          Balance: tx.Balance,
-          StoreID: tx.StoreID ?? "",
-          CategorySource: tx.CategorySource ?? "",
-          CategoryConfidence: tx.CategoryConfidence ?? 0,
-        };
-      });
-    },
+    (txs: transaction[]) => txs.map(mapTransaction),
   );
 }
 
@@ -48,31 +50,23 @@ export async function categoriseTransaction(
   tx: transaction,
   category: string,
 ): Promise<transaction[]> {
-  tx.Category = category;
   return apiRequest<transaction[]>(
     routeCategoriseTransactions,
     method.POST,
-    JSON.stringify(tx),
-  ).then((txs: transaction[]) => {
-    return txs.map((tx) => {
-      return {
-        ID: tx.ID,
-        AccountUUID: tx.AccountUUID,
-        EffectiveDate: new Date(tx.EffectiveDate),
-        EnteredDate: new Date(tx.EnteredDate),
-        Amount: tx.Amount,
-        Description: tx.Description,
-        Category: tx.Category,
-        Balance: tx.Balance,
-        StoreID: tx.StoreID ?? "",
-        CategorySource: tx.CategorySource ?? "",
-        CategoryConfidence: tx.CategoryConfidence ?? 0,
-      }
-    })
-  });
+    JSON.stringify({ ...tx, Category: category }),
+  ).then((txs: transaction[]) => txs.map(mapTransaction));
 }
 
-// export async function deleteTransaction(id: string): Promise<boolean> {}
+export function hideTransaction(
+  id: string,
+  hidden: boolean,
+): Promise<transaction> {
+  return apiRequest<transaction>(
+    "/api/transaction/hide",
+    method.POST,
+    JSON.stringify({ ID: id, hidden }),
+  ).then(mapTransaction);
+}
 
 export type store = {
   ID: string;
@@ -172,7 +166,14 @@ export function identifyTransaction(req: identifyRequest): Promise<{
   store: string;
   rule: storeRule;
 }> {
-  return apiRequest(routeIdentifyTransaction, method.POST, JSON.stringify(req));
+  return apiRequest<{
+    updated: transaction[];
+    store: string;
+    rule: storeRule;
+  }>(routeIdentifyTransaction, method.POST, JSON.stringify(req)).then((res) => ({
+    ...res,
+    updated: (res.updated ?? []).map(mapTransaction),
+  }));
 }
 
 export type storeGroup = {
@@ -189,5 +190,11 @@ export type storeGroup = {
 const routeStoreGroups = "/api/store/groups";
 
 export function getStoreGroups(): Promise<storeGroup[]> {
-  return apiRequest<storeGroup[]>(routeStoreGroups, method.GET);
+  return apiRequest<storeGroup[]>(routeStoreGroups, method.GET).then(
+    (groups: storeGroup[]) =>
+      groups.map((g) => ({
+        ...g,
+        Samples: (g.Samples ?? []).map(mapTransaction),
+      })),
+  );
 }

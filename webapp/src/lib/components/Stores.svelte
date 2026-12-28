@@ -48,19 +48,36 @@
     );
 
     async function setCategory(tx: transaction, cat: string) {
-        await categoriseTransaction(tx, cat);
-        onRefresh();
+        error = "";
+        try {
+            await categoriseTransaction(tx, cat);
+            onRefresh();
+        } catch (e) {
+            error = String(e);
+        }
     }
 
     function storeName(id: string): string {
         return data.Stores.find((s) => s.ID === id)?.Name ?? "(unknown store)";
     }
 
-    function editValue(s: store) {
-        if (!editing[s.ID]) {
-            editing[s.ID] = { name: s.Name, category: s.DefaultCategory };
+    $effect(() => {
+        const next: Record<string, { name: string; category: string }> = {};
+        for (const s of data.Stores) {
+            next[s.ID] = { name: s.Name, category: s.DefaultCategory };
         }
-        return editing[s.ID];
+        editing = next;
+    });
+
+    function editValue(s: store) {
+        return editing[s.ID] ?? { name: s.Name, category: s.DefaultCategory };
+    }
+
+    function setEdit(id: string, field: "name" | "category", value: string) {
+        if (!editing[id]) {
+            editing[id] = { name: "", category: "" };
+        }
+        editing[id][field] = value;
     }
 
     function startBulk(g: storeGroup) {
@@ -94,23 +111,41 @@
     }
 
     async function saveStore(s: store) {
-        const v = editValue(s);
-        await updateStore({ ...s, Name: v.name, DefaultCategory: v.category });
-        onRefresh();
+        error = "";
+        try {
+            const v = editValue(s);
+            await updateStore({ ...s, Name: v.name, DefaultCategory: v.category });
+            onRefresh();
+        } catch (e) {
+            error = String(e);
+        }
     }
 
     async function removeStore(s: store) {
-        await deleteStore(s.ID);
-        onRefresh();
+        error = "";
+        try {
+            await deleteStore(s.ID);
+            onRefresh();
+        } catch (e) {
+            error = String(e);
+        }
     }
 
     async function removeRule(id: string) {
-        await deleteRule(id);
-        onRefresh();
+        error = "";
+        try {
+            await deleteRule(id);
+            onRefresh();
+        } catch (e) {
+            error = String(e);
+        }
     }
 </script>
 
 <div class="w-full flex flex-col gap-6 text-sm">
+    {#if error}
+        <p class="text-red-600">{error}</p>
+    {/if}
     <section>
         <h2 class="text-lg font-bold">[ UNIDENTIFIED DESCRIPTORS ]</h2>
         {#if groups.length === 0}
@@ -133,7 +168,7 @@
                                 <p class="text-amber-700">
                                     generic — identify individually
                                 </p>
-                            {:else}
+                            {:else if g.DescriptorKey}
                                 <button
                                     class="border border-slate-500 px-2 cursor-pointer hover:text-slate-500"
                                     onclick={() => startBulk(g)}
@@ -208,9 +243,6 @@
                                         [ SAVE RULE ]
                                     </button>
                                 </div>
-                                {#if error}
-                                    <p class="text-red-600">{error}</p>
-                                {/if}
                             </div>
                         {/if}
                     </div>
@@ -227,12 +259,15 @@
                 <div class="flex flex-wrap gap-2 items-center">
                     <input
                         class="border border-slate-400 bg-slate-100 p-1"
-                        bind:value={v.name}
+                        value={v.name}
+                        oninput={(e) => setEdit(s.ID, "name", e.currentTarget.value)}
                     />
                     <input
                         class="border border-slate-400 bg-slate-100 p-1"
                         placeholder="default category"
-                        bind:value={v.category}
+                        value={v.category}
+                        oninput={(e) =>
+                            setEdit(s.ID, "category", e.currentTarget.value)}
                     />
                     <button
                         class="border border-slate-500 px-2 cursor-pointer hover:text-slate-500"

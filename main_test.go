@@ -146,3 +146,47 @@ func TestStoreGroupsAndSuggestEndpoints(t *testing.T) {
 		t.Fatalf("expected no suggestions, got %+v", suggestions)
 	}
 }
+
+func TestHideTransactionPersistsAndExcludesFromGroups(t *testing.T) {
+	app, svc := newTestApp(t)
+	ctx := context.Background()
+	tx := &transactions.Transaction{
+		AccountUUID:   "acct",
+		EffectiveDate: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC),
+		Description:   "OLD BANK TRANSFER",
+		Amount:        -20,
+		Balance:       80,
+	}
+	if err := tx.Create(ctx, svc.store); err != nil {
+		t.Fatal(err)
+	}
+
+	body := `{"ID":"` + tx.ID + `","hidden":true}`
+	resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/api/transaction/hide", strings.NewReader(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status: %d", resp.StatusCode)
+	}
+
+	all, err := transactions.GetAll(ctx, svc.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || !all[0].Hidden {
+		t.Fatalf("expected hidden transaction, got %+v", all)
+	}
+
+	groupsResp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/store/groups", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var groups []storeGroup
+	if err := json.NewDecoder(groupsResp.Body).Decode(&groups); err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 0 {
+		t.Fatalf("expected hidden transaction to be excluded from groups, got %+v", groups)
+	}
+}
