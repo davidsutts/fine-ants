@@ -97,22 +97,36 @@
                 ><span>]</span>
                 Show hidden
             </label>
+            <span class="text-slate-500">
+                [ {visibleTransactions.length} shown ]
+            </span>
         </div>
         {#if visibleTransactions.length === 0}
             <p class="text-slate-500 text-sm">No transactions to show.</p>
         {/if}
     {/if}
-    <div>
-        {#each visibleTransactions as tx}
-            <TransactionRow
-                {tx}
-                {categories}
-                {stores}
-                {transactions}
-                {onRefresh}
-                acct={accountArray.find((a) => a.UUID === tx.AccountUUID)?.Name ??
-                    ""}
-            ></TransactionRow>
-        {/each}
+    <div class="overflow-x-auto">
+        <div class="min-w-[48rem] flex flex-col">
+            <div
+                class="grid grid-cols-[7rem_minmax(0,1fr)_11rem_8rem_9rem] gap-4 items-center px-1 pb-1 text-xs text-slate-500 border-b border-slate-400"
+            >
+                <p>[ DATE ]</p>
+                <p>[ DETAILS ]</p>
+                <p>[ CATEGORY ]</p>
+                <p class="text-right">[ AMOUNT ]</p>
+                <p class="text-right">[ BALANCE ]</p>
+            </div>
+            {#each visibleTransactions as tx}
+                <TransactionRow
+                    {tx}
+                    {categories}
+                    {stores}
+                    {onRefresh}
+                    acct={accountArray.find(
+                        (a) => a.UUID === tx.AccountUUID,
+                    )?.Name ?? ""}
+                ></TransactionRow>
+            {/each}
+        </div>
     </div>
 </div>

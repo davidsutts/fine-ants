@@ -53,9 +53,11 @@
     let sourceLabel = $derived(
         tx.CategorySource === "auto"
             ? `auto · ${Math.round((tx.CategoryConfidence ?? 0) * 100)}%`
-            : tx.CategorySource === "manual"
-              ? "manual"
-              : "",
+            : tx.CategorySource === "rule"
+              ? "rule · 100%"
+              : tx.CategorySource === "manual"
+                ? "manual"
+                : "",
     );
 
     let error = $state("");

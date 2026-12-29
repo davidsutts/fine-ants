@@ -51,26 +51,27 @@
     });
 
     const categories: category[] = [
-        { name: "Work", emoji: "💼" },
-        { name: "Salary", emoji: "💰" },
-        { name: "Transport", emoji: "🚗" },
-        { name: "House", emoji: "🏠" },
-        { name: "Groceries", emoji: "🥬" },
-        { name: "Utilities", emoji: "⚡" },
+        { name: "Wages", emoji: "💵", kind: "income" },
+        { name: "Mortgage", emoji: "🏦", kind: "expense" },
+        { name: "Work", emoji: "💼", kind: "expense" },
+        { name: "Transport", emoji: "🚗", kind: "expense" },
+        { name: "House", emoji: "🏠", kind: "expense" },
+        { name: "Groceries", emoji: "🥬", kind: "expense" },
+        { name: "Utilities", emoji: "⚡", kind: "expense" },
 
-        { name: "Insurance", emoji: "🗄️" },
-        { name: "Health", emoji: "💊" },
-        { name: "Sport", emoji: "🏃" },
-        { name: "Donations", emoji: "🙌" },
-        { name: "Personal", emoji: "💰" },
+        { name: "Insurance", emoji: "🗄️", kind: "expense" },
+        { name: "Health", emoji: "💊", kind: "expense" },
+        { name: "Sport", emoji: "🏃", kind: "expense" },
+        { name: "Donations", emoji: "🙌", kind: "expense" },
+        { name: "Personal", emoji: "💰", kind: "expense" },
 
-        { name: "Dining", emoji: "☕" },
-        { name: "Gift", emoji: "🎁" },
-        { name: "Entertainment", emoji: "🎱" },
-        { name: "Travel", emoji: "✈️" },
-        { name: "Transfer", emoji: "↔️" },
-        { name: "Skip", emoji: "⏩" },
-        { name: "Back", emoji: "⏪" },
+        { name: "Dining", emoji: "☕", kind: "expense" },
+        { name: "Gift", emoji: "🎁", kind: "expense" },
+        { name: "Entertainment", emoji: "🎱", kind: "expense" },
+        { name: "Travel", emoji: "✈️", kind: "expense" },
+        { name: "Transfer", emoji: "↔️", kind: "transfer" },
+        { name: "Skip", emoji: "⏩", kind: "other" },
+        { name: "Back", emoji: "⏪", kind: "other" },
     ];
 
     function getNewSortIndex() {
@@ -175,7 +176,13 @@
 {/snippet}
 
 {#snippet stats()}
-    <Stats bind:accountArray={accounts} bind:transactions {categories}></Stats>
+    <Stats
+        bind:accountArray={accounts}
+        bind:transactions
+        {categories}
+        stores={storeInfo.Stores}
+        onRefresh={refresh}
+    ></Stats>
 {/snippet}
 
 <main class="p-5 font-[Cutive_Mono] bg-slate-600 min-h-screen w-screen">

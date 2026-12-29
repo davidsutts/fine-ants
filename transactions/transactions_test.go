@@ -239,3 +239,140 @@ func TestUpdateCategorySetsManualSource(t *testing.T) {
 		t.Fatalf("unexpected stored transaction: %+v", all)
 	}
 }
+
+func TestCategoryRulesMatchMortgageAndWages(t *testing.T) {
+	tests := []struct {
+		desc string
+		want string
+	}{
+		{"LOAN REPAYMENT PP TRANSFER SAVINGS TO LOAN", CatMortgage},
+		{"IB TFR 103035238 to 103042128 Mortgage payment", CatMortgage},
+		{"Payroll Credit CALHN PAYROLL 654988 3111011", CatWages},
+		{"OSKO DIRECT CREDIT OSKO ALAN NOBLE AusOcean salary", CatWages},
+		{"Direct Credit SmartSalary 659027 GroupedSS", ""},
+		{"VISA PURCHASE ALDI STORES 8594", ""},
+	}
+	for _, tt := range tests {
+		if got := CategoryForDescription(tt.desc); got != tt.want {
+			t.Errorf("CategoryForDescription(%q) = %q, want %q", tt.desc, got, tt.want)
+		}
+	}
+
+	tx := Transaction{Description: "LOAN REPAYMENT PP TRANSFER SAVINGS TO LOAN"}
+	if !ApplyCategoryRules(&tx) || tx.Category != CatMortgage || tx.CategorySource != "rule" || tx.CategoryConfidence != 1 {
+		t.Fatalf("unexpected transaction after rule: %+v", tx)
+	}
+}
+
+func TestMigrateCategoriesMovesLegacyValues(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	seed := []Transaction{
+		{AccountUUID: "acct", EffectiveDate: base, Description: "LOAN REPAYMENT PP TRANSFER SAVINGS TO LOAN", Amount: -2000, Balance: 100, Category: "House"},
+		{AccountUUID: "acct", EffectiveDate: base.AddDate(0, 0, 1), Description: "IB TFR 103035238 to 103042128 Mortgage payment", Amount: -2000, Balance: 100, Category: "Transfer"},
+		{AccountUUID: "acct", EffectiveDate: base.AddDate(0, 0, 2), Description: "Payroll Credit CALHN PAYROLL 654988 3111011", Amount: 4000, Balance: 100, Category: "Work"},
+		{AccountUUID: "acct", EffectiveDate: base.AddDate(0, 0, 3), Description: "Bonus", Amount: 100, Balance: 100, Category: "Salary", CategorySource: "manual", CategoryConfidence: 0.5},
+		{AccountUUID: "acct", EffectiveDate: base.AddDate(0, 0, 4), Description: "Direct Credit SmartSalary 659027 GroupedSS", Amount: 300, Balance: 100, Category: "Work"},
+		{AccountUUID: "acct", EffectiveDate: base.AddDate(0, 0, 5), Description: "VISA PURCHASE BUNNINGS 557000 8594", Amount: -50, Balance: 100, Category: "House"},
+	}
+	for i := range seed {
+		if err := seed[i].Create(ctx, store); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := MigrateCategories(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 4 {
+		t.Fatalf("expected 4 updated transactions, got %d", n)
+	}
+
+	txs, err := GetAll(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Transaction{}
+	for _, tx := range txs {
+		got[tx.Description] = tx
+	}
+	if got["LOAN REPAYMENT PP TRANSFER SAVINGS TO LOAN"].Category != CatMortgage {
+		t.Fatalf("mortgage not migrated: %+v", got["LOAN REPAYMENT PP TRANSFER SAVINGS TO LOAN"])
+	}
+	if got["IB TFR 103035238 to 103042128 Mortgage payment"].Category != CatMortgage {
+		t.Fatalf("mortgage transfer not migrated: %+v", got["IB TFR 103035238 to 103042128 Mortgage payment"])
+	}
+	if got["Payroll Credit CALHN PAYROLL 654988 3111011"].Category != CatWages {
+		t.Fatalf("payroll not migrated: %+v", got["Payroll Credit CALHN PAYROLL 654988 3111011"])
+	}
+	bonus := got["Bonus"]
+	if bonus.Category != CatWages || bonus.CategorySource != "manual" || bonus.CategoryConfidence != 0.5 {
+		t.Fatalf("salary rename should preserve metadata: %+v", bonus)
+	}
+	if got["Direct Credit SmartSalary 659027 GroupedSS"].Category != "Work" {
+		t.Fatalf("SmartSalary should remain Work: %+v", got["Direct Credit SmartSalary 659027 GroupedSS"])
+	}
+	if got["VISA PURCHASE BUNNINGS 557000 8594"].Category != "House" {
+		t.Fatalf("unrelated House transaction changed: %+v", got["VISA PURCHASE BUNNINGS 557000 8594"])
+	}
+}
+
+func TestCategorisingAsTransferHidesTransaction(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	tx := &Transaction{
+		AccountUUID:   "acct",
+		EffectiveDate: time.Date(2026, 4, 2, 0, 0, 0, 0, time.UTC),
+		Description:   "MOVED MONEY",
+		Amount:        -50,
+		Balance:       100,
+	}
+	if err := tx.Create(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.UpdateCategory(ctx, store, "Transfer"); err != nil {
+		t.Fatal(err)
+	}
+	txs, err := GetAll(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(txs) != 1 || txs[0].Category != "Transfer" || !txs[0].Hidden {
+		t.Fatalf("expected hidden transfer, got %+v", txs)
+	}
+}
+
+func TestHideTransfersHidesExistingOnly(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	seed := []Transaction{
+		{AccountUUID: "acct", EffectiveDate: base, Description: "Transfer tx", Amount: -10, Balance: 100, Category: "Transfer"},
+		{AccountUUID: "acct", EffectiveDate: base.AddDate(0, 0, 1), Description: "Coffee", Amount: -5, Balance: 90, Category: "Dining"},
+		{AccountUUID: "acct", EffectiveDate: base.AddDate(0, 0, 2), Description: "Hidden transfer", Amount: -15, Balance: 80, Category: "Transfer", Hidden: true},
+	}
+	for i := range seed {
+		if err := seed[i].Create(ctx, store); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := HideTransfers(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("expected 1 newly hidden transfer, got %d", n)
+	}
+	txs, err := GetAll(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tx := range txs {
+		wantHidden := tx.Category == "Transfer"
+		if tx.Hidden != wantHidden {
+			t.Fatalf("unexpected hidden state for %q: %+v", tx.Description, tx)
+		}
+	}
+}
