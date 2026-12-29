@@ -13,6 +13,7 @@ export type transaction = {
   CategorySource: string;
   CategoryConfidence: number;
   Hidden: boolean;
+  InternalTransfer: boolean;
 };
 
 const routeParseTransactions = "/api/transaction/parse";
@@ -33,6 +34,7 @@ function mapTransaction(tx: transaction): transaction {
     CategorySource: tx.CategorySource ?? "",
     CategoryConfidence: tx.CategoryConfidence ?? 0,
     Hidden: tx.Hidden ?? false,
+    InternalTransfer: tx.InternalTransfer ?? false,
   };
 }
 

@@ -1,33 +1,30 @@
 <script lang="ts">
     import type { category } from "../../../types/category";
     import {
+        categoriseTransaction,
         hideTransaction,
         type store,
         type transaction,
     } from "../../../types/transaction";
     import IdentifyTransaction from "./IdentifyTransaction.svelte";
-    import SortTransaction from "./SortTransaction.svelte";
 
     let {
         tx = $bindable(),
         acct,
-        categories = $bindable(),
+        categories,
         stores,
-        transactions,
         onRefresh,
     }: {
         tx: transaction;
         acct: string;
         categories: category[];
         stores: store[];
-        transactions: transaction[];
         onRefresh: () => void;
     } = $props();
 
-    let showSort = $state(false);
     let showIdentify = $state(false);
-    let focused = $state(false);
     let hiding = $state(false);
+    let categorising = $state(false);
     let error = $state("");
 
     const money = Intl.NumberFormat("en-AU", {
@@ -39,12 +36,48 @@
         stores.find((s) => s.ID === tx.StoreID)?.Name ?? "",
     );
 
-    function focus() {
-        focused = true;
-    }
+    let incomeCategories = $derived(
+        categories.filter((c) => c.kind === "income"),
+    );
+    let expenseCategories = $derived(
+        categories.filter((c) => c.kind === "expense"),
+    );
+    let otherCategories = $derived(
+        categories.filter((c) => c.kind === "transfer" || c.kind === "other"),
+    );
+    let hasKnownCategory = $derived(
+        categories.some((c) => c.name === tx.Category),
+    );
 
-    function unfocus() {
-        focused = false;
+    let sourceLabel = $derived(
+        tx.CategorySource === "auto"
+            ? `auto · ${Math.round((tx.CategoryConfidence ?? 0) * 100)}%`
+            : tx.CategorySource === "rule"
+              ? "rule · 100%"
+              : tx.CategorySource === "manual"
+                ? "manual"
+                : "",
+    );
+
+    async function setCategory(name: string, select?: HTMLSelectElement) {
+        error = "";
+        if (name === tx.Category) return;
+        categorising = true;
+        try {
+            const updated = await categoriseTransaction(tx, name);
+            if (updated[0]) {
+                tx.Category = updated[0].Category;
+                tx.CategorySource = updated[0].CategorySource;
+                tx.CategoryConfidence = updated[0].CategoryConfidence;
+                tx.Hidden = updated[0].Hidden;
+            }
+            onRefresh();
+        } catch (e) {
+            if (select) select.value = tx.Category;
+            error = String(e);
+        } finally {
+            categorising = false;
+        }
     }
 
     async function toggleHidden() {
@@ -62,19 +95,23 @@
     }
 </script>
 
-<main>
+<main class="group border-b border-slate-300">
     <div
-        class="grid grid-cols-6 shrink mx-auto gap-5"
-        class:opacity-50={tx.Hidden}
-        onmouseover={focus}
-        onmouseleave={unfocus}
-        role="row"
+        class="grid grid-cols-[7rem_minmax(0,1fr)_11rem_8rem_9rem] gap-4 items-center py-2 px-1 hover:bg-slate-300/40 transition-colors"
+        class:opacity-60={tx.Hidden}
     >
-        <p class="col-span-1">
-            {tx.EnteredDate.toLocaleDateString("en-AU")}
-        </p>
-        <p class="col-span-1 font-bold text-lg text-right pr-5"></p>
-        <div class="col-span-3 flex flex-col min-w-0">
+        <div class="min-w-0 text-xs">
+            <p
+                class="whitespace-nowrap"
+                title={tx.EnteredDate.toLocaleDateString("en-AU")}
+            >
+                {tx.EffectiveDate.toLocaleDateString("en-AU")}
+            </p>
+            {#if acct}
+                <p class="text-slate-500 truncate" title={acct}>{acct}</p>
+            {/if}
+        </div>
+        <div class="min-w-0">
             <div class="flex gap-2 items-center min-w-0">
                 <p
                     class="font-bold truncate min-w-0"
@@ -103,56 +140,83 @@
                     </p>
                 {/if}
                 <button
-                    class="text-slate-500 hover:text-slate-800 cursor-pointer text-xs shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-default"
-                    class:invisible={!focused && !tx.Hidden}
+                    class="text-slate-500 hover:text-slate-800 cursor-pointer text-xs shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-default {tx.Hidden
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}"
                     onclick={toggleHidden}
                     disabled={hiding}
                 >
                     [ {tx.Hidden ? "unhide" : "hide"} ]
                 </button>
             </div>
-            <button
-                class="text-slate-500 hover:text-slate-800 cursor-pointer w-fit"
-                onclick={() => {
-                    showSort = !showSort;
-                }}>{tx.Category ? tx.Category : "----"}</button
-            >
+            {#if error}
+                <p class="text-red-600 text-xs mt-0.5">{error}</p>
+            {/if}
         </div>
-        <div class="col-span-1 flex flex-col">
-            <p class="font-bold text-right">
+        <div class="min-w-0 flex flex-col gap-0.5">
+            <select
+                class="w-full border bg-slate-100 px-1 py-0.5 text-xs cursor-pointer disabled:opacity-50"
+                class:border-amber-600={!tx.Category}
+                class:border-slate-400={!!tx.Category}
+                value={tx.Category}
+                onchange={(e) =>
+                    setCategory(e.currentTarget.value, e.currentTarget)}
+                disabled={categorising}
+                title="Set category"
+            >
+                <option value="" disabled>-- uncategorised --</option>
+                {#if tx.Category && !hasKnownCategory}
+                    <option value={tx.Category}>{tx.Category}</option>
+                {/if}
+                <optgroup label="INCOME">
+                    {#each incomeCategories as c}
+                        <option value={c.name}>{c.emoji} {c.name}</option>
+                    {/each}
+                </optgroup>
+                <optgroup label="EXPENSES">
+                    {#each expenseCategories as c}
+                        <option value={c.name}>{c.emoji} {c.name}</option>
+                    {/each}
+                </optgroup>
+                {#if otherCategories.length > 0}
+                    <optgroup label="TRANSFERS / OTHER">
+                        {#each otherCategories as c}
+                            <option value={c.name}>{c.emoji} {c.name}</option>
+                        {/each}
+                    </optgroup>
+                {/if}
+            </select>
+            {#if sourceLabel}
+                <p class="text-[10px] text-slate-500 leading-none pl-0.5">
+                    {sourceLabel}
+                </p>
+            {/if}
+        </div>
+        <div class="text-right whitespace-nowrap tabular-nums">
+            <p
+                class="font-bold text-base"
+                class:text-red-600={tx.Amount < 0}
+                class:text-emerald-700={tx.Amount > 0}
+            >
                 {money.format(tx.Amount)}
             </p>
-            <div class="flex flex-row justify-between text-slate-500">
-                <p>BAL:</p>
-                {money.format(tx.Balance)}
-            </div>
+        </div>
+        <div
+            class="text-right whitespace-nowrap text-xs text-slate-500 tabular-nums"
+        >
+            {money.format(tx.Balance)}
         </div>
     </div>
-    {#if error}
-        <p class="text-red-600 text-sm">{error}</p>
-    {/if}
     {#if showIdentify}
-        <div class="col-span-6">
-            <IdentifyTransaction {tx} {stores} onDone={() => {
-                showIdentify = false;
-                onRefresh();
-            }} />
+        <div class="py-2">
+            <IdentifyTransaction
+                {tx}
+                {stores}
+                onDone={() => {
+                    showIdentify = false;
+                    onRefresh();
+                }}
+            />
         </div>
-    {/if}
-    {#if showSort}
-        <SortTransaction
-            onChange={() => {
-                showSort = false;
-                onRefresh();
-            }}
-            {tx}
-            {categories}
-            {stores}
-            {transactions}
-            {onRefresh}
-            {acct}
-            iterate={false}
-            showDetails={false}
-        ></SortTransaction>
     {/if}
 </main>
