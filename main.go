@@ -31,7 +31,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -116,6 +115,17 @@ func main() {
 
 	svc.getStore(ctx)
 
+	if n, err := transactions.MigrateCategories(ctx, svc.store); err != nil {
+		log.Errorf("unable to migrate transaction categories: %v", err)
+	} else if n > 0 {
+		log.Infof("migrated categories for %d transactions", n)
+	}
+	if n, err := transactions.HideTransfers(ctx, svc.store); err != nil {
+		log.Errorf("unable to hide transfer transactions: %v", err)
+	} else if n > 0 {
+		log.Infof("hid %d transfer transactions", n)
+	}
+
 	app := fiber.New(fiber.Config{ErrorHandler: errorHandler})
 	svc.registerEndpoints(app)
 
@@ -138,36 +148,18 @@ func (svc *service) versionHandler(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"version": version})
 }
 
-// ownAccountNumbers are the account numbers used in transfers between the
-// user's own accounts, in any bank format.
-var ownAccountNumbers = map[string]struct{}{
-	"103025429": {},
-	"103026021": {},
-	"103034389": {},
-	"103035207": {},
-	"103035238": {},
-	"103042128": {},
-}
-
-var accountNumberPattern = regexp.MustCompile(`\d{6,}`)
-
 func normaliseDescription(desc string) string {
 	return strings.Join(strings.Fields(strings.ToLower(desc)), " ")
 }
 
 func isInternalTransferTransaction(tx transactions.Transaction) bool {
-	desc := normaliseDescription(tx.Description)
-
-	for _, num := range accountNumberPattern.FindAllString(desc, -1) {
-		if _, ok := ownAccountNumbers[num]; ok {
-			return true
-		}
+	if transactions.IsInternalTransfer(tx.Description) {
+		return true
 	}
-
+	desc := normaliseDescription(tx.Description)
 	if strings.Contains(desc, "ib tfr") {
 		log.Infof("unmatched IB TFR transaction: %q", tx.Description)
 	}
-
 	return false
 }
 
@@ -215,8 +207,13 @@ func (svc *service) parseTransactionsHandler(c *fiber.Ctx) error {
 
 	for _, tx := range transactions.FilterNew(existing, txs) {
 		tx.StoreID = stores.ResolveStoreID(tx.Description, tx.AccountUUID, rules)
-		if err := tx.TryClassify(); err != nil {
-			log.Errorf("failed to classify transaction: %v", err)
+		if !transactions.ApplyCategoryRules(&tx) {
+			if err := tx.TryClassify(); err != nil {
+				log.Errorf("failed to classify transaction: %v", err)
+			}
+		}
+		if tx.Category == "Transfer" {
+			tx.Hidden = true
 		}
 
 		err := tx.Create(c.Context(), svc.store)
@@ -233,6 +230,10 @@ func (svc *service) getAllTransactionsHandler(c *fiber.Ctx) error {
 	txs, err := transactions.GetAll(c.Context(), svc.store)
 	if err != nil {
 		return err
+	}
+
+	for i := range txs {
+		txs[i].InternalTransfer = transactions.IsInternalTransfer(txs[i].Description)
 	}
 
 	slices.SortFunc(txs, func(a, b transactions.Transaction) int {

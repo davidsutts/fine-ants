@@ -11,6 +11,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,9 +35,132 @@ type Transaction struct {
 	CategorySource     string
 	CategoryConfidence float64
 	Hidden             bool
+	InternalTransfer   bool `json:"InternalTransfer,omitempty"`
 }
 
-const CatUncategorised string = "uncategorised"
+const (
+	CatUncategorised string = "uncategorised"
+	CatMortgage      string = "Mortgage"
+	CatWages         string = "Wages"
+)
+
+var (
+	mortgageCategoryPattern = regexp.MustCompile(`(?i)(mortgage|loan\s*repayment)`)
+	wagesCategoryPattern    = regexp.MustCompile(`(?i)\b(payroll|salary|wages?)\b`)
+)
+
+// ownAccountNumbers are the account numbers used in transfers between the
+// user's own accounts, in any bank format.
+var ownAccountNumbers = map[string]struct{}{
+	"103025429": {},
+	"103026021": {},
+	"103034389": {},
+	"103035207": {},
+	"103035238": {},
+	"103042128": {},
+}
+
+var accountNumberPattern = regexp.MustCompile(`\d{6,}`)
+
+// IsInternalTransfer reports whether desc describes a transfer between the
+// user's own accounts.
+func IsInternalTransfer(desc string) bool {
+	normalised := strings.Join(strings.Fields(strings.ToLower(desc)), " ")
+	for _, num := range accountNumberPattern.FindAllString(normalised, -1) {
+		if _, ok := ownAccountNumbers[num]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// CategoryForDescription returns an explicit category for descriptions that
+// should override automated classification, or an empty string otherwise.
+func CategoryForDescription(desc string) string {
+	if mortgageCategoryPattern.MatchString(desc) {
+		return CatMortgage
+	}
+	if wagesCategoryPattern.MatchString(desc) {
+		return CatWages
+	}
+	return ""
+}
+
+// ApplyCategoryRules applies description-based category overrides to tx and
+// reports whether a rule matched.
+func ApplyCategoryRules(tx *Transaction) bool {
+	cat := CategoryForDescription(tx.Description)
+	if cat == "" {
+		return false
+	}
+	if tx.Category != cat {
+		tx.Category = cat
+		tx.CategorySource = "rule"
+		tx.CategoryConfidence = 1
+	}
+	return true
+}
+
+// HideTransfers hides transactions already categorised as transfers. It is
+// safe to re-run.
+func HideTransfers(ctx context.Context, store datastore.Store) (int, error) {
+	txs, err := GetAll(ctx, store)
+	if err != nil {
+		return 0, err
+	}
+	updated := 0
+	for i := range txs {
+		if txs[i].Category != "Transfer" || txs[i].Hidden {
+			continue
+		}
+		if err := txs[i].UpdateHidden(ctx, store, true); err != nil {
+			return updated, fmt.Errorf("unable to hide transfer %s: %w", txs[i].ID, err)
+		}
+		updated++
+	}
+	return updated, nil
+}
+
+// MigrateCategories moves legacy or missing categories onto the explicit
+// mortgage and wages categories. It is safe to re-run.
+func MigrateCategories(ctx context.Context, store datastore.Store) (int, error) {
+	txs, err := GetAll(ctx, store)
+	if err != nil {
+		return 0, err
+	}
+	updated := 0
+	for i := range txs {
+		tx := &txs[i]
+		rule := CategoryForDescription(tx.Description)
+		target := ""
+		source := tx.CategorySource
+		confidence := tx.CategoryConfidence
+		switch {
+		case tx.Category == "Salary":
+			target = CatWages
+			if source == "" {
+				source = "rule"
+				confidence = 1
+			}
+		case rule == CatMortgage && tx.CategorySource != "manual" && (tx.Category == "" || tx.Category == "House" || tx.Category == "Transfer"):
+			target = CatMortgage
+			source = "rule"
+			confidence = 1
+		case rule == CatWages && tx.CategorySource != "manual" && (tx.Category == "" || tx.Category == "Work"):
+			target = CatWages
+			source = "rule"
+			confidence = 1
+		}
+		if target == "" || target == tx.Category {
+			continue
+		}
+		if err := tx.UpdateCategoryMetadata(ctx, store, target, source, confidence); err != nil {
+			return updated, fmt.Errorf("unable to update category for %s: %w", tx.ID, err)
+		}
+		updated++
+	}
+	return updated, nil
+}
 
 // Copy is not currently implemented.
 func (s *Transaction) Copy(datastore.Entity) (datastore.Entity, error) {
@@ -225,9 +349,16 @@ func (t *Transaction) TryClassify() error {
 	}
 
 	if payload.Label != "" {
-		t.Category = payload.Label
+		label := payload.Label
+		if label == "Salary" {
+			label = CatWages
+		}
+		t.Category = label
 		t.CategorySource = "auto"
 		t.CategoryConfidence = payload.Confidence
+		if label == "Transfer" {
+			t.Hidden = true
+		}
 	}
 	return nil
 }
@@ -307,6 +438,9 @@ func (t *Transaction) UpdateCategoryWithResult(ctx context.Context, store datast
 		_t.Category = category
 		_t.CategorySource = "manual"
 		_t.CategoryConfidence = 0
+		if category == "Transfer" {
+			_t.Hidden = true
+		}
 	}, dst)
 	if err != nil {
 		return nil, err
