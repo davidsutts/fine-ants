@@ -47,6 +47,10 @@ func UpdateAccount(ctx context.Context, store datastore.Store, uuid, name string
 	}, &acc)
 }
 
+func DeleteAccount(ctx context.Context, store datastore.Store, uuid string) error {
+	return store.Delete(ctx, store.NameKey(TypeAccount, uuid))
+}
+
 func GetAllAccounts(ctx context.Context, store datastore.Store) ([]Account, error) {
 	accs := []Account{}
 	q := store.NewQuery(TypeAccount, false, "UUID")

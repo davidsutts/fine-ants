@@ -1,10 +1,18 @@
 <script lang="ts">
-    import { updateAccounts, type account } from "../../../types/account";
+    import {
+        deleteAccount,
+        updateAccounts,
+        type account,
+    } from "../../../types/account";
 
     let { accountArray = $bindable() }: { accountArray: account[] } = $props();
 
-    async function handleAccountsChange(e: Event) {
+    async function handleAccountsChange() {
         accountArray = await updateAccounts(accountArray);
+    }
+
+    async function removeAccount(uuid: string) {
+        accountArray = await deleteAccount(uuid);
     }
 </script>
 
@@ -18,15 +26,18 @@
                     class="text-slate-500"
                     type="text"
                     value={a.Name}
-                    onchange={(e: Event) => {
+                    onchange={async (e: Event) => {
                         const input = e.target as HTMLInputElement;
-                        let v = input.value;
-                        if (v == "") {
-                            accountArray.splice(i, 1);
+                        if (input.value == "") {
+                            if (!confirm(`Delete ${a.Name} and its transactions?`)) {
+                                input.value = a.Name;
+                                return;
+                            }
+                            await removeAccount(a.UUID);
                             return;
                         }
                         accountArray[i].Name = input.value;
-                        handleAccountsChange(e);
+                        await handleAccountsChange();
                     }}
                 /> ]
             </div>
@@ -38,8 +49,11 @@
                 placeholder="new account"
                 onchange={async (e: Event) => {
                     const input = e.target as HTMLInputElement;
+                    if (input.value == "") {
+                        return;
+                    }
                     accountArray.push({ Name: input.value, UUID: "" });
-                    handleAccountsChange(e);
+                    await handleAccountsChange();
                     input.value = "";
                 }}
             /> ]

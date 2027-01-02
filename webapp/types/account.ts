@@ -19,3 +19,10 @@ export function updateAccounts(accs: account[]): Promise<account[]> {
 export function getAllAccounts(): Promise<account[]> {
   return apiRequest<account[]>(routeGetAllAccounts, method.GET);
 }
+
+export function deleteAccount(uuid: string): Promise<account[]> {
+  return apiRequest<account[]>(
+    `/api/accounts/delete/${uuid}`,
+    method.POST,
+  );
+}
