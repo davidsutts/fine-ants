@@ -3,6 +3,9 @@
     import {
         categoriseTransaction,
         hideTransaction,
+        assignProject,
+        getAllProjects,
+        type project,
         type store,
         type transaction,
     } from "../../../types/transaction";
@@ -13,18 +16,22 @@
         acct,
         categories,
         stores,
+        projects = [],
         onRefresh,
     }: {
         tx: transaction;
         acct: string;
         categories: category[];
         stores: store[];
+        projects?: project[];
         onRefresh: () => void;
     } = $props();
 
     let showIdentify = $state(false);
+    let showProjectSelect = $state(false);
     let hiding = $state(false);
     let categorising = $state(false);
+    let assigningProject = $state(false);
     let error = $state("");
 
     const money = Intl.NumberFormat("en-AU", {
@@ -34,6 +41,10 @@
 
     let storeName = $derived(
         stores.find((s) => s.ID === tx.StoreID)?.Name ?? "",
+    );
+
+    let projectName = $derived(
+        projects.find((p) => p.ID === tx.ProjectID)?.Name ?? "",
     );
 
     let incomeCategories = $derived(
@@ -93,6 +104,21 @@
             hiding = false;
         }
     }
+
+    async function setProject(projectID: string) {
+        error = "";
+        assigningProject = true;
+        try {
+            const updated = await assignProject(tx.ID, projectID);
+            tx.ProjectID = updated.ProjectID;
+            showProjectSelect = false;
+            onRefresh();
+        } catch (e) {
+            error = String(e);
+        } finally {
+            assigningProject = false;
+        }
+    }
 </script>
 
 <main class="group border-b border-slate-300">
@@ -139,6 +165,15 @@
                         [ hidden ]
                     </p>
                 {/if}
+                {#if projectName}
+                    <p
+                        class="text-blue-600 text-xs shrink-0 whitespace-nowrap"
+                        title={projects.find((p) => p.ID === tx.ProjectID)
+                            ?.Description ?? ""}
+                    >
+                        [ 📁 {projectName} ]
+                    </p>
+                {/if}
                 <button
                     class="text-slate-500 hover:text-slate-800 cursor-pointer text-xs shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-default {tx.Hidden
                         ? 'opacity-100'
@@ -147,6 +182,13 @@
                     disabled={hiding}
                 >
                     [ {tx.Hidden ? "unhide" : "hide"} ]
+                </button>
+                <button
+                    class="text-slate-500 hover:text-slate-800 cursor-pointer text-xs shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-default opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    onclick={() => (showProjectSelect = !showProjectSelect)}
+                    disabled={assigningProject}
+                >
+                    [ {projectName ? "change project" : "+ project"} ]
                 </button>
             </div>
             {#if error}
@@ -217,6 +259,31 @@
                     onRefresh();
                 }}
             />
+        </div>
+    {/if}
+    {#if showProjectSelect}
+        <div class="py-2 px-1">
+            <div class="flex gap-2 items-center">
+                <span class="text-xs text-slate-500">Project:</span>
+                <select
+                    class="border border-slate-400 bg-slate-100 px-1 py-0.5 text-xs cursor-pointer"
+                    onchange={(e) => setProject(e.currentTarget.value)}
+                    disabled={assigningProject}
+                >
+                    <option value="">-- no project --</option>
+                    {#each projects as p}
+                        <option value={p.ID} selected={p.ID === tx.ProjectID}>
+                            {p.Name}
+                        </option>
+                    {/each}
+                </select>
+                <button
+                    class="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                    onclick={() => (showProjectSelect = false)}
+                >
+                    [ cancel ]
+                </button>
+            </div>
         </div>
     {/if}
 </main>

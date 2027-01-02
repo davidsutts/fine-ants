@@ -38,6 +38,7 @@ import (
 
 	"github.com/ausocean/cloud/datastore"
 	"github.com/davidsutts/fine-ants/accounts"
+	"github.com/davidsutts/fine-ants/projects"
 	"github.com/davidsutts/fine-ants/stores"
 	"github.com/davidsutts/fine-ants/transactions"
 	"github.com/gofiber/fiber/v2"
@@ -66,9 +67,18 @@ func (svc *service) registerEndpoints(app *fiber.App) {
 		Post("/identify", svc.identifyTransactionHandler).
 		Post("/hide", svc.hideTransactionHandler).
 		Post("/categorise", svc.categoriseTransactionHandler).
+		Post("/reclassify", svc.reclassifyTransactionsHandler).
+		Post("/assign-project", svc.assignProjectHandler).
+		Post("/bulk-assign-project", svc.bulkAssignProjectHandler).
 		Get("/get-all", svc.getAllTransactionsHandler).
 		Get("/download", svc.downloadTransactionsHandler)
 		// Delete("/:id", svc.deleteTransactionHandler)
+
+	api.Group("/project").
+		Get("/get-all", svc.getAllProjectsHandler).
+		Post("/create", svc.createProjectHandler).
+		Post("/update", svc.updateProjectHandler).
+		Post("/delete/:id", svc.deleteProjectHandler)
 
 	api.Group("/store").
 		Get("/get-all", svc.getAllStoresHandler).
@@ -178,19 +188,20 @@ func (svc *service) parseTransactionsHandler(c *fiber.Ctx) error {
 	if err != nil {
 		return fmt.Errorf("unable to open formfile: %v", err)
 	}
+	defer file.Close()
 
 	data, err := io.ReadAll(file)
 	if err != nil {
-		return c.JSON(fiber.Map{"error": fmt.Sprintf("unable to read all transactions: %v", err)})
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": fmt.Sprintf("unable to read all transactions: %v", err)})
 	}
 
-	// Filter out internal transfers.
-	txs, err := transactions.ParseTransactionsFromCSV(data, isInternalTransferTransaction)
+	txs, err := transactions.ParseTransactionsFromCSV(data)
 	if err != nil {
 		log.Errorf("unable to parse transactions from CSV: %v", err)
-		return c.JSON(fiber.Map{"error": fmt.Sprintf("unable to parse transactions: %v", err)})
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": fmt.Sprintf("unable to parse transactions: %v", err)})
 	}
 
+	// Internal transfers are identified for reporting, not discarded here.
 	for i := range txs {
 		txs[i].AccountUUID = account
 	}
@@ -236,22 +247,20 @@ func (svc *service) getAllTransactionsHandler(c *fiber.Ctx) error {
 		txs[i].InternalTransfer = transactions.IsInternalTransfer(txs[i].Description)
 	}
 
-	slices.SortFunc(txs, func(a, b transactions.Transaction) int {
-		if a.EffectiveDate.Before(b.EffectiveDate) {
-			return -1
-		}
-		if b.EffectiveDate.Before(a.EffectiveDate) {
-			return 1
+	slices.SortStableFunc(txs, func(a, b transactions.Transaction) int {
+		if dateOrder := a.EffectiveDate.Compare(b.EffectiveDate); dateOrder != 0 {
+			return dateOrder
 		}
 
-		// Both dates are the same, sort by balance.
-		if a.Balance+b.Amount == b.Balance {
-			return -1
-		} else {
-			return 1
+		if enteredOrder := a.EnteredDate.Compare(b.EnteredDate); enteredOrder != 0 {
+			return enteredOrder
 		}
-
+		return strings.Compare(a.ID, b.ID)
 	})
+
+	// Within each day, order transactions so their balances form a sensible
+	// running chain (this is what the statement's Balance column encodes).
+	txs = transactions.ReorderSameDayByBalanceChain(txs)
 
 	return c.JSON(txs)
 }
@@ -281,6 +290,14 @@ func (svc *service) categoriseTransactionHandler(c *fiber.Ctx) error {
 		out = append(out, *next)
 	}
 	return c.JSON(out)
+}
+
+func (svc *service) reclassifyTransactionsHandler(c *fiber.Ctx) error {
+	result, err := transactions.ReclassifyTransactions(c.Context(), svc.store)
+	if err != nil {
+		return fmt.Errorf("unable to reclassify transactions: %w", err)
+	}
+	return c.JSON(result)
 }
 
 // func (svc *service) deleteTransactionHandler(c *fiber.Ctx) error {
@@ -392,13 +409,16 @@ func (svc *service) deleteAccountHandler(c *fiber.Ctx) error {
 		return fmt.Errorf("no id given")
 	}
 
-	ctx := context.Background()
+	ctx := c.Context()
 	err := transactions.DeleteAllTransactionsByAccount(ctx, svc.store, id)
 	if err != nil {
 		return fmt.Errorf("unable to delete all transactions for account: %v", err)
 	}
+	if err := accounts.DeleteAccount(ctx, svc.store, id); err != nil {
+		return fmt.Errorf("unable to delete account: %v", err)
+	}
 
-	return nil
+	return svc.getAllAccountsHandler(c)
 }
 
 type storeData struct {
@@ -624,6 +644,143 @@ type storeGroupKey struct {
 	accountUUID   string
 	channel       string
 	generic       bool
+}
+
+// Project handlers
+
+func (svc *service) getAllProjectsHandler(c *fiber.Ctx) error {
+	projs, err := projects.GetAllProjects(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	return c.JSON(projs)
+}
+
+func (svc *service) createProjectHandler(c *fiber.Ctx) error {
+	var req struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Category    string `json:"category"`
+	}
+	if err := json.Unmarshal(c.Body(), &req); err != nil {
+		return err
+	}
+	p, err := projects.CreateProject(c.Context(), svc.store, req.Name, req.Description, req.Category)
+	if err != nil {
+		return err
+	}
+	return c.JSON(p)
+}
+
+func (svc *service) updateProjectHandler(c *fiber.Ctx) error {
+	var req struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Category    string `json:"category"`
+	}
+	if err := json.Unmarshal(c.Body(), &req); err != nil {
+		return err
+	}
+	if req.ID == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "project ID is required"})
+	}
+	if err := projects.UpdateProject(c.Context(), svc.store, req.ID, req.Name, req.Description, req.Category); err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"success": true})
+}
+
+func (svc *service) deleteProjectHandler(c *fiber.Ctx) error {
+	id := c.Params("id")
+	if id == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "project ID is required"})
+	}
+
+	// First, unassign all transactions from this project
+	all, err := transactions.GetAll(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	for i := range all {
+		if all[i].ProjectID == id {
+			if err := all[i].UpdateProjectID(c.Context(), svc.store, ""); err != nil {
+				return err
+			}
+		}
+	}
+
+	if err := projects.DeleteProject(c.Context(), svc.store, id); err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"success": true})
+}
+
+func (svc *service) assignProjectHandler(c *fiber.Ctx) error {
+	var req struct {
+		TransactionID string `json:"transactionID"`
+		ProjectID     string `json:"projectID"`
+	}
+	if err := json.Unmarshal(c.Body(), &req); err != nil {
+		return err
+	}
+	if req.TransactionID == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "transaction ID is required"})
+	}
+
+	all, err := transactions.GetAll(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+	var target *transactions.Transaction
+	for i := range all {
+		if all[i].ID == req.TransactionID {
+			target = &all[i]
+			break
+		}
+	}
+	if target == nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "transaction not found"})
+	}
+
+	if err := target.UpdateProjectID(c.Context(), svc.store, req.ProjectID); err != nil {
+		return err
+	}
+	return c.JSON(target)
+}
+
+func (svc *service) bulkAssignProjectHandler(c *fiber.Ctx) error {
+	var req struct {
+		TransactionIDs []string `json:"transactionIDs"`
+		ProjectID      string   `json:"projectID"`
+	}
+	if err := json.Unmarshal(c.Body(), &req); err != nil {
+		return err
+	}
+	if len(req.TransactionIDs) == 0 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "transaction IDs are required"})
+	}
+
+	all, err := transactions.GetAll(c.Context(), svc.store)
+	if err != nil {
+		return err
+	}
+
+	idMap := make(map[string]bool)
+	for _, id := range req.TransactionIDs {
+		idMap[id] = true
+	}
+
+	updated := []transactions.Transaction{}
+	for i := range all {
+		if idMap[all[i].ID] {
+			if err := all[i].UpdateProjectID(c.Context(), svc.store, req.ProjectID); err != nil {
+				return err
+			}
+			updated = append(updated, all[i])
+		}
+	}
+	return c.JSON(fiber.Map{"updated": updated, "count": len(updated)})
 }
 
 func (svc *service) getStoreGroupsHandler(c *fiber.Ctx) error {

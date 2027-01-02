@@ -1,7 +1,7 @@
 <script lang="ts">
     import type { account } from "../../../types/account";
     import type { category } from "../../../types/category";
-    import type { store, transaction } from "../../../types/transaction";
+    import type { project, store, transaction } from "../../../types/transaction";
     import TransactionRow from "./TransactionRow.svelte";
 
     let {
@@ -9,12 +9,14 @@
         transactions = $bindable(),
         categories,
         stores,
+        projects = [],
         onRefresh,
     }: {
         accountArray: account[];
         transactions: transaction[];
         categories: category[];
         stores: store[];
+        projects?: project[];
         onRefresh: () => void;
     } = $props();
 
@@ -58,9 +60,8 @@
             const diff =
                 a.EffectiveDate.getTime() - b.EffectiveDate.getTime();
             if (diff !== 0) return sortAscending ? diff : -diff;
-            return sortAscending
-                ? a.Balance - b.Balance
-                : b.Balance - a.Balance;
+            // The API supplies a deterministic order for same-day rows.
+            return 0;
         });
     });
 </script>
@@ -121,6 +122,7 @@
                     {tx}
                     {categories}
                     {stores}
+                    {projects}
                     {onRefresh}
                     acct={accountArray.find(
                         (a) => a.UUID === tx.AccountUUID,

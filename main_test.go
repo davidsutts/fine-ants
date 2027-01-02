@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ausocean/cloud/datastore"
+	"github.com/davidsutts/fine-ants/accounts"
 	"github.com/davidsutts/fine-ants/stores"
 	"github.com/davidsutts/fine-ants/transactions"
 	"github.com/gofiber/fiber/v2"
@@ -105,6 +108,161 @@ func newTestApp(t *testing.T) (*fiber.App, *service) {
 	app := fiber.New()
 	svc.registerEndpoints(app)
 	return app, svc
+}
+
+func TestParseUploadUsesManualCSVBalances(t *testing.T) {
+	app, svc := newTestApp(t)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	file, err := writer.CreateFormFile("file", "statement.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = file.Write([]byte("Date,Description,Amount,Balance,State,Status\n" +
+		"30/12/2026,Latest transaction,6300,6299.18,Pending,Completed\n" +
+		"02/11/2025,Earliest transaction,35000,0,Pending,Completed\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.WriteField("account", "11111111-1111-1111-1111-111111111111"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/transaction/parse", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status: %d", resp.StatusCode)
+	}
+
+	all, err := transactions.GetAll(context.Background(), svc.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("expected 2 transactions, got %+v", all)
+	}
+	balances := make(map[string]float64, len(all))
+	for _, tx := range all {
+		balances[tx.Description] = tx.Balance
+	}
+	if balances["Earliest transaction"] != 0 || balances["Latest transaction"] != 6299.18 {
+		t.Fatalf("manual balances were changed: %+v", balances)
+	}
+
+	getResp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/transaction/get-all", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ordered []transactions.Transaction
+	if err := json.NewDecoder(getResp.Body).Decode(&ordered); err != nil {
+		t.Fatal(err)
+	}
+	if len(ordered) != 2 || ordered[0].Description != "Earliest transaction" || ordered[0].Balance != 0 || ordered[1].Description != "Latest transaction" || ordered[1].Balance != 6299.18 {
+		t.Fatalf("API order or balances changed: %+v", ordered)
+	}
+}
+
+func TestParseUploadRequiresBalanceColumn(t *testing.T) {
+	app, svc := newTestApp(t)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	file, err := writer.CreateFormFile("file", "statement.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = file.Write([]byte("Date,Description,Amount,State,Status\n" +
+		"02/11/2025,Missing balance,100,Pending,Completed\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.WriteField("account", "11111111-1111-1111-1111-111111111111"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/transaction/parse", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unexpected status: %d, want %d", resp.StatusCode, http.StatusBadRequest)
+	}
+	all, err := transactions.GetAll(context.Background(), svc.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 0 {
+		t.Fatalf("expected no transactions for invalid CSV, got %+v", all)
+	}
+}
+
+func TestAccountsPersistThroughAPI(t *testing.T) {
+	app, _ := newTestApp(t)
+
+	resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/api/accounts/update", strings.NewReader(`[{"UUID":"","Name":"Everyday"}]`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status: %d", resp.StatusCode)
+	}
+
+	var created []accounts.Account
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	if len(created) != 1 || created[0].UUID == "" || created[0].Name != "Everyday" {
+		t.Fatalf("unexpected created accounts: %+v", created)
+	}
+
+	resp, err = app.Test(httptest.NewRequest(http.MethodGet, "/api/accounts/get-all", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved []accounts.Account
+	if err := json.NewDecoder(resp.Body).Decode(&saved); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 1 || saved[0].UUID != created[0].UUID || saved[0].Name != "Everyday" {
+		t.Fatalf("unexpected saved accounts: %+v", saved)
+	}
+
+	resp, err = app.Test(httptest.NewRequest(http.MethodPost, "/api/accounts/update", strings.NewReader(`[{"UUID":"`+created[0].UUID+`","Name":"Renamed"}]`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated []accounts.Account
+	if err := json.NewDecoder(resp.Body).Decode(&updated); err != nil {
+		t.Fatal(err)
+	}
+	if len(updated) != 1 || updated[0].Name != "Renamed" {
+		t.Fatalf("unexpected updated accounts: %+v", updated)
+	}
+
+	resp, err = app.Test(httptest.NewRequest(http.MethodPost, "/api/accounts/delete/"+created[0].UUID, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var remaining []accounts.Account
+	if err := json.NewDecoder(resp.Body).Decode(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("expected account to be deleted, got %+v", remaining)
+	}
 }
 
 func TestStoreGroupsAndSuggestEndpoints(t *testing.T) {
