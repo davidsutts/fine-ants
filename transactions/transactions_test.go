@@ -3,6 +3,7 @@ package transactions
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -113,6 +114,71 @@ func TestNaturalKeyCanonicalisesTimeAndMoney(t *testing.T) {
 	}
 }
 
+func TestParseTransactionsFromCSVUsesManualBalances(t *testing.T) {
+	data := []byte("Date,Description,Amount,Balance,State,Status\n" +
+		"03/01/2026,Third,-30,50,Pending,Completed\n" +
+		"01/01/2026,First,100,999.99,Pending,Completed\n" +
+		"02/01/2026,Second,-20,80,Pending,Completed\n")
+
+	got, err := ParseTransactionsFromCSV(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{"Third": 50, "First": 999.99, "Second": 80}
+	if len(got) != len(want) {
+		t.Fatalf("expected %d transactions, got %d", len(want), len(got))
+	}
+	for _, tx := range got {
+		if tx.Balance != want[tx.Description] {
+			t.Errorf("%s balance = %v, want manual CSV value %v", tx.Description, tx.Balance, want[tx.Description])
+		}
+	}
+}
+
+func TestParseTransactionsFromCSVReadsLegacyBalanceColumn(t *testing.T) {
+	data := []byte("Effective Date,Entered Date,Transaction Description,Amount,Balance\n" +
+		"03/01/2026,03/01/2026,Third,-30,50\n" +
+		"01/01/2026,01/01/2026,First,100,100\n" +
+		"02/01/2026,02/01/2026,Second,-20,80\n")
+
+	got, err := ParseTransactionsFromCSV(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{"Third": 50, "First": 100, "Second": 80}
+	if len(got) != len(want) {
+		t.Fatalf("expected %d transactions, got %d", len(want), len(got))
+	}
+	for _, tx := range got {
+		if tx.Balance != want[tx.Description] {
+			t.Errorf("%s balance = %v, want manual CSV value %v", tx.Description, tx.Balance, want[tx.Description])
+		}
+	}
+}
+
+func TestParseTransactionsFromCSVRequiresBalanceColumn(t *testing.T) {
+	_, err := ParseTransactionsFromCSV([]byte("Date,Description,Amount,State,Status\n" +
+		"02/11/2025,Missing balance,100,Pending,Completed\n"))
+	if err == nil {
+		t.Fatal("expected a missing Balance column to return an error")
+	}
+}
+
+func TestParseTransactionsFromCSVRejectsInvalidBalance(t *testing.T) {
+	_, err := ParseTransactionsFromCSV([]byte("Date,Description,Amount,Balance\n" +
+		"02/11/2025,Invalid balance,100,not-a-number\n"))
+	if err == nil {
+		t.Fatal("expected an invalid Balance value to return an error")
+	}
+}
+
+func TestParseTransactionsFromCSVReturnsMalformedCSVError(t *testing.T) {
+	_, err := ParseTransactionsFromCSV([]byte("Date,Description,Amount,State,Status\n\"unterminated"))
+	if err == nil {
+		t.Fatal("expected malformed CSV to return an error")
+	}
+}
+
 func testStore(t *testing.T) datastore.Store {
 	t.Helper()
 	store, err := datastore.NewStore(context.Background(), "file", "test", t.TempDir())
@@ -209,6 +275,60 @@ func TestTryClassifyStoresSourceAndConfidence(t *testing.T) {
 	}
 	if tx.Category != "Dining" || tx.CategorySource != "auto" || tx.CategoryConfidence != 0.91 {
 		t.Fatalf("unexpected classification: %+v", tx)
+	}
+}
+
+func TestReclassifyTransactions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"label":"Dining","confidence":0.91}`)
+	}))
+	defer srv.Close()
+	old := classifyURL
+	classifyURL = srv.URL
+	defer func() { classifyURL = old }()
+
+	ctx := context.Background()
+	store := testStore(t)
+	base := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	txs := []Transaction{
+		{AccountUUID: "acct", EffectiveDate: base, Description: "VISA PURCHASE COFFEE", Amount: -10, Category: "House", CategorySource: "auto", CategoryConfidence: 0.5},
+		{AccountUUID: "acct", EffectiveDate: base.AddDate(0, 0, 1), Description: "Payroll Credit CALHN", Amount: 100, Category: "Work", CategorySource: "auto"},
+		{AccountUUID: "acct", EffectiveDate: base.AddDate(0, 0, 2), Description: "Manual transaction", Amount: -20, Category: "Personal", CategorySource: "manual"},
+	}
+	for i := range txs {
+		if err := txs[i].Create(ctx, store); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, err := ReclassifyTransactions(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Updated != 2 || result.Failed != 0 {
+		t.Fatalf("unexpected reclassification result: %+v", result)
+	}
+
+	all, err := GetAll(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tx := range all {
+		switch tx.Description {
+		case "VISA PURCHASE COFFEE":
+			if tx.Category != "Dining" || tx.CategorySource != "auto" || tx.CategoryConfidence != 0.91 {
+				t.Fatalf("unexpected automatic classification: %+v", tx)
+			}
+		case "Payroll Credit CALHN":
+			if tx.Category != CatWages || tx.CategorySource != "rule" || tx.CategoryConfidence != 1 {
+				t.Fatalf("unexpected rule classification: %+v", tx)
+			}
+		case "Manual transaction":
+			if tx.Category != "Personal" || tx.CategorySource != "manual" {
+				t.Fatalf("manual category was changed: %+v", tx)
+			}
+		}
 	}
 }
 
@@ -375,4 +495,77 @@ func TestHideTransfersHidesExistingOnly(t *testing.T) {
 			t.Fatalf("unexpected hidden state for %q: %+v", tx.Description, tx)
 		}
 	}
+}
+
+func TestReorderSameDayByBalanceChain(t *testing.T) {
+	acct := "acct"
+	d2 := time.Date(2025, 11, 2, 0, 0, 0, 0, time.UTC)
+	d3 := time.Date(2025, 11, 3, 0, 0, 0, 0, time.UTC)
+
+	// Arrives sorted by date but with the wrong intra-day order (as the old
+	// handler produced).
+	in := []Transaction{
+		{AccountUUID: acct, EffectiveDate: d2, Description: "IB TFR +35k", Amount: 35000, Balance: 35002},
+		{AccountUUID: acct, EffectiveDate: d2, Description: "OSKO +2", Amount: 2, Balance: 2},
+		{AccountUUID: acct, EffectiveDate: d3, Description: "IB TFR +45k", Amount: 45000, Balance: 110002},
+		{AccountUUID: acct, EffectiveDate: d3, Description: "Direct Credit +30k", Amount: 30000, Balance: 65002},
+	}
+
+	got := ReorderSameDayByBalanceChain(in)
+	want := []string{"OSKO +2", "IB TFR +35k", "Direct Credit +30k", "IB TFR +45k"}
+	for i := range want {
+		if got[i].Description != want[i] {
+			t.Fatalf("position %d: got %q, want %q (full: %v)", i, got[i].Description, want[i], descs(got))
+		}
+	}
+
+	// Each row's balance must equal the previous row's balance plus its amount.
+	var prev float64
+	var havePrev bool
+	for _, tx := range got {
+		if havePrev && math.Abs(tx.Balance-(prev+tx.Amount)) > 0.005 {
+			t.Fatalf("balance chain broken at %q: %.2f != %.2f + %.2f", tx.Description, tx.Balance, prev, tx.Amount)
+		}
+		prev, havePrev = tx.Balance, true
+	}
+}
+
+func TestReorderSameDayWithWithdrawal(t *testing.T) {
+	acct := "acct"
+	d := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
+	// Opening 1000: +500 -> 1500, -200 -> 1300, +100 -> 1400.
+	in := []Transaction{
+		{AccountUUID: acct, EffectiveDate: d, Description: "deposit100", Amount: 100, Balance: 1400},
+		{AccountUUID: acct, EffectiveDate: d, Description: "deposit500", Amount: 500, Balance: 1500},
+		{AccountUUID: acct, EffectiveDate: d, Description: "withdraw200", Amount: -200, Balance: 1300},
+	}
+	got := ReorderSameDayByBalanceChain(in)
+	want := []string{"deposit500", "withdraw200", "deposit100"}
+	for i := range want {
+		if got[i].Description != want[i] {
+			t.Fatalf("position %d: got %q, want %q (full: %v)", i, got[i].Description, want[i], descs(got))
+		}
+	}
+}
+
+func TestReorderLeavesAmbiguousGroupUnchanged(t *testing.T) {
+	acct := "acct"
+	d := time.Date(2026, 1, 6, 0, 0, 0, 0, time.UTC)
+	// Duplicate balance-after makes the chain ambiguous; order must be kept.
+	in := []Transaction{
+		{AccountUUID: acct, EffectiveDate: d, Description: "a", Amount: 10, Balance: 100},
+		{AccountUUID: acct, EffectiveDate: d, Description: "b", Amount: 20, Balance: 100},
+	}
+	got := ReorderSameDayByBalanceChain(in)
+	if got[0].Description != "a" || got[1].Description != "b" {
+		t.Fatalf("ambiguous group should be unchanged, got %v", descs(got))
+	}
+}
+
+func descs(txs []Transaction) []string {
+	out := make([]string, len(txs))
+	for i := range txs {
+		out[i] = txs[i].Description
+	}
+	return out
 }
