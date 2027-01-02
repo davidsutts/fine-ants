@@ -10,8 +10,13 @@ export function apiRequest<T>(
   method: method,
   data?: any,
 ): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (data !== undefined && typeof data === "string") {
+    headers["Content-Type"] = "application/json";
+  }
   return fetch(url, {
     method: method,
+    headers,
     body: data,
   })
     .then(async (resp) => {

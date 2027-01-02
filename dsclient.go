@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/davidsutts/fine-ants/projects"
 	"github.com/davidsutts/fine-ants/stores"
 
 	"github.com/ausocean/cloud/datastore"
@@ -15,6 +16,7 @@ func registerEntities(store datastore.Store) {
 	datastore.RegisterEntity(stores.TypeRule, func() datastore.Entity { return &stores.Rule{} })
 	datastore.RegisterEntity(transactions.TypeTransaction, func() datastore.Entity { return &transactions.Transaction{} })
 	datastore.RegisterEntity(accounts.TypeAccount, func() datastore.Entity { return &accounts.Account{} })
+	datastore.RegisterEntity(projects.TypeProject, func() datastore.Entity { return &projects.Project{} })
 }
 
 func (svc *service) getStore(ctx context.Context) {

@@ -10,14 +10,24 @@ export type transaction = {
   Balance: number;
   Category: string;
   StoreID: string;
+  ProjectID: string;
   CategorySource: string;
   CategoryConfidence: number;
   Hidden: boolean;
   InternalTransfer: boolean;
 };
 
+export type project = {
+  ID: string;
+  Name: string;
+  Description: string;
+  Category: string;
+  CreatedAt: Date;
+};
+
 const routeParseTransactions = "/api/transaction/parse";
 const routeCategoriseTransactions = "/api/transaction/categorise";
+const routeReclassifyTransactions = "/api/transaction/reclassify";
 const routeGetAllTransactions = "/api/transaction/get-all";
 
 function mapTransaction(tx: transaction): transaction {
@@ -31,6 +41,7 @@ function mapTransaction(tx: transaction): transaction {
     Category: tx.Category,
     Balance: tx.Balance,
     StoreID: tx.StoreID ?? "",
+    ProjectID: tx.ProjectID ?? "",
     CategorySource: tx.CategorySource ?? "",
     CategoryConfidence: tx.CategoryConfidence ?? 0,
     Hidden: tx.Hidden ?? false,
@@ -46,6 +57,16 @@ export function getAllTransactions(): Promise<transaction[]> {
 
 export function parseTransactions(data: FormData) {
   return apiRequest<null>(routeParseTransactions, method.POST, data);
+}
+
+export function reclassifyTransactions(): Promise<{
+  updated: number;
+  failed: number;
+}> {
+  return apiRequest<{ updated: number; failed: number }>(
+    routeReclassifyTransactions,
+    method.POST,
+  );
 }
 
 export async function categoriseTransaction(
@@ -199,4 +220,80 @@ export function getStoreGroups(): Promise<storeGroup[]> {
         Samples: (g.Samples ?? []).map(mapTransaction),
       })),
   );
+}
+
+// Project API functions
+
+const routeGetAllProjects = "/api/project/get-all";
+const routeCreateProject = "/api/project/create";
+const routeUpdateProject = "/api/project/update";
+const routeDeleteProject = "/api/project/delete";
+const routeAssignProject = "/api/transaction/assign-project";
+const routeBulkAssignProject = "/api/transaction/bulk-assign-project";
+
+export function getAllProjects(): Promise<project[]> {
+  return apiRequest<project[]>(routeGetAllProjects, method.GET).then(
+    (projs: project[]) =>
+      projs.map((p) => ({
+        ...p,
+        CreatedAt: new Date(p.CreatedAt),
+      })),
+  );
+}
+
+export function createProject(
+  name: string,
+  description = "",
+  category = "",
+): Promise<project> {
+  return apiRequest<project>(
+    routeCreateProject,
+    method.POST,
+    JSON.stringify({ name, description, category }),
+  ).then((p) => ({ ...p, CreatedAt: new Date(p.CreatedAt) }));
+}
+
+export function updateProject(
+  id: string,
+  name: string,
+  description = "",
+  category = "",
+): Promise<{ success: boolean }> {
+  return apiRequest<{ success: boolean }>(
+    routeUpdateProject,
+    method.POST,
+    JSON.stringify({ id, name, description, category }),
+  );
+}
+
+export function deleteProject(id: string): Promise<{ success: boolean }> {
+  return apiRequest<{ success: boolean }>(
+    `${routeDeleteProject}/${id}`,
+    method.POST,
+  );
+}
+
+export function assignProject(
+  transactionID: string,
+  projectID: string,
+): Promise<transaction> {
+  return apiRequest<transaction>(
+    routeAssignProject,
+    method.POST,
+    JSON.stringify({ transactionID, projectID }),
+  ).then(mapTransaction);
+}
+
+export function bulkAssignProject(
+  transactionIDs: string[],
+  projectID: string,
+): Promise<{ updated: transaction[]; count: number }> {
+  return apiRequest<{ updated: transaction[]; count: number }>(
+    routeBulkAssignProject,
+    method.POST,
+    JSON.stringify({ transactionIDs, projectID }),
+  ).then((res) => ({
+    ...res,
+    updated: (res.updated ?? []).map(mapTransaction),
+  }));
 }
