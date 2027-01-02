@@ -1,0 +1,54 @@
+# Configuration file for air - Live reload for Go applications
+
+root = "."
+
+tmp_dir = "tmp"
+
+[build]
+  # Commands to run before building
+  pre_cmd = []
+
+  # Commands to run after building
+  post_cmd = []
+
+  # Binary to build
+  bin = "./fine-ants"
+
+  # Command to build the binary
+  cmd = "go build -o ./fine-ants ."
+
+  # File extensions to watch
+  include_ext = ["go", "mod", "sum"]
+
+  # Directories to exclude
+  exclude_dir = ["tmp", "webapp", "python", ".git", "cmd"]
+
+  # Files to exclude
+  exclude_file = []
+
+  # Delay after each build
+  delay = 1000
+
+  # Stop on error
+  stop_on_error = true
+
+  # Send signals to child process
+  send_interrupt = true
+
+  # Log output
+  full_bin_log = true
+
+[color]
+  # Color output
+  main = "magenta"
+  build = "yellow"
+  run = "green"
+  watch = "cyan"
+
+[log]
+  # Log file path
+  time = false
+
+[misc]
+  # Clean on stop
+  clean_on_stop = false
